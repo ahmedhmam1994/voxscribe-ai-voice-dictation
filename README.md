@@ -197,3 +197,7 @@ The installer is currently unsigned, so Windows SmartScreen shows an "unknown pu
 ## License
 
 [MIT](LICENSE)
+
+## Trademark
+
+The MIT license covers the code, not the name. "VoxScribe" and the VoxScribe logo are the project's trademarks. You may fork, change and share the code under MIT, but a fork or any product built on it must use a different name and logo, and must not suggest it is VoxScribe or made by its author. Saying a fork is "based on VoxScribe" is fine.
