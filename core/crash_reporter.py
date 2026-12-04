@@ -17,11 +17,11 @@ import platform
 import sys
 import traceback
 from datetime import datetime
-from pathlib import Path
 
 from app.version import __version__
+from core.system_paths import local_app_data
 
-LOG_DIR = Path.home() / "AppData" / "Local" / "VoxScribe" / "logs"
+LOG_DIR = local_app_data() / "VoxScribe" / "logs"
 
 
 def _write_crash_log(exc_type, exc_value, exc_tb) -> None:  # noqa: ANN001

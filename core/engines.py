@@ -1,7 +1,7 @@
 """Extra speech models beyond Whisper, and the router that picks one per language.
 
 Whisper (faster-whisper) stays the default and handles every language, file
-imports and translation. On top of it, four optional models run through
+imports and translation. On top of it, five optional models run through
 sherpa-onnx, each downloaded only when the user asks for it:
 
 - Parakeet Unified English: the most accurate and fastest on English.
@@ -9,6 +9,9 @@ sherpa-onnx, each downloaded only when the user asks for it:
 - Cohere Transcribe: the most accurate on Arabic (Egyptian dialect included),
   plus 13 other languages.
 - Moonshine Base Arabic: a small, fast Arabic model.
+- Nemotron: Hindi, Turkish, Chinese, Japanese, Korean, Vietnamese and other
+  languages Whisper Small hears badly (Hindi: 67 against 46 on real speakers,
+  FLEURS test 2026-12-03, benchmark/test_translate_langs.py).
 
 Picked by testing on recordings of one speaker (see marketing/model-test), not
 by a vendor's table. Every model here runs on the CPU, offline.
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -51,7 +55,7 @@ class SherpaModel:
     id: str
     label: str
     description: str
-    kind: str  # "parakeet", "cohere" or "moonshine_v2": which sherpa-onnx loader
+    kind: str  # "parakeet", "cohere", "moonshine_v2" or "nemotron": which sherpa-onnx loader
     folder: str  # the archive's top-level folder inside MODELS_DIR
     archive: str
     archive_bytes: int
@@ -76,6 +80,12 @@ _PARAKEET_V3_LANGUAGES = (
 
 _COHERE_LANGUAGES = (
     "en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar",
+)  # fmt: skip
+
+# The languages the Android app checked Nemotron on before using it (21 Nov
+# 2026); Hindi, Turkish, Chinese, Japanese and Russian also on real speakers here.
+_NEMOTRON_LANGUAGES = (
+    "ar", "tr", "nl", "ru", "uk", "hi", "ja", "ko", "zh", "vi", "pl", "cs", "sk", "fi", "hu",
 )  # fmt: skip
 
 MODELS: dict[str, SherpaModel] = {
@@ -109,7 +119,7 @@ MODELS: dict[str, SherpaModel] = {
         ),
         SherpaModel(
             id="cohere-14",
-            label="Cohere Transcribe, Arabic and 13 languages",
+            label="Cohere Transcribe, 14 languages: Japanese, Arabic, German...",
             description="Best Arabic: keeps Egyptian dialect, which Whisper rewrites.",
             kind="cohere",
             folder="sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01",
@@ -138,14 +148,44 @@ MODELS: dict[str, SherpaModel] = {
             languages=("ar",),
             files=("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"),
         ),
+        SherpaModel(
+            id="nemotron",
+            label="Nemotron, Hindi, Turkish, Chinese and 12 more",
+            description="Hears Hindi far better than Small, and 3x faster. Also Turkish, "
+            "Chinese, Japanese, Korean, Vietnamese, Russian and other languages.",
+            kind="nemotron",
+            folder="sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
+            archive="sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2",
+            archive_bytes=475_271_763,
+            sha256="c6bf5e0df765f9d5b43bc9e0536d4b4b3e7d40bdf5ecf13e45f134c51c05ae3a",
+            download_mb=453,
+            languages=_NEMOTRON_LANGUAGES,
+            files=("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+        ),
     )
 }
 
 # Which downloaded model "Automatic" prefers for a dictation language, best first.
 _AUTO_PREFERENCE: dict[str, tuple[str, ...]] = {
-    "ar": ("cohere-14", "moonshine-ar"),
+    # Moonshine first: same accuracy on Arabic as Cohere (12.9% on the user's
+    # clips, 2026-11-28) at about a sixth of the time.
+    "ar": ("moonshine-ar", "cohere-14"),
     "en": ("parakeet-unified-en", "parakeet-v3"),
     **{code: ("parakeet-v3",) for code in _PARAKEET_V3_LANGUAGES if code != "en"},
+    # Real speakers, 2026-12-03 (chrF of the English translation): Hindi
+    # Nemotron 67 / Whisper Small 46; Japanese Cohere 59 / Nemotron 55 / Small
+    # 51; Chinese Nemotron 57 / Cohere 57 / Small 54; German Cohere 70 / Small 66.
+    "hi": ("nemotron",),
+    "tr": ("nemotron",),
+    "vi": ("nemotron", "cohere-14"),
+    "ko": ("nemotron", "cohere-14"),
+    "zh": ("nemotron", "cohere-14"),
+    "ja": ("cohere-14", "nemotron"),
+    "de": ("parakeet-v3", "cohere-14"),
+    **{
+        code: ("parakeet-v3", "nemotron")
+        for code in ("nl", "ru", "uk", "pl", "cs", "sk", "fi", "hu")
+    },
 }
 
 
@@ -228,6 +268,15 @@ def _build_recognizer(model: SherpaModel):  # noqa: ANN202 -- sherpa_onnx is imp
             num_threads=threads,
             language="en",
         )
+    if model.kind == "nemotron":
+        # A streaming model: sherpa-onnx's online recognizer.
+        return sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=str(folder / "tokens.txt"),
+            encoder=str(folder / "encoder.int8.onnx"),
+            decoder=str(folder / "decoder.int8.onnx"),
+            joiner=str(folder / "joiner.int8.onnx"),
+            num_threads=threads,
+        )
     if model.kind == "moonshine_v2":
         return recognizer.from_moonshine_v2(
             encoder=str(folder / "encoder_model.ort"),
@@ -259,6 +308,9 @@ class SherpaTranscriber:
         if peak < 0.5:
             audio = audio * (0.5 / peak)
         with self._lock:
+            if self.model.kind == "nemotron":
+                self.last_words = []
+                return _cjk_punctuation(self._stream(audio, language), language)
             stream = self._recognizer.create_stream()
             if self.model.kind == "cohere":
                 spoken = language if language in self.model.languages else "en"
@@ -270,9 +322,58 @@ class SherpaTranscriber:
                 self.last_words = unsure.words_with_confidence(
                     list(result.tokens), list(result.ys_log_probs)
                 )
-            except (AttributeError, TypeError):
+            except (AttributeError, TypeError, UnicodeDecodeError):
+                # Moonshine Arabic can end a token halfway through a letter.
                 self.last_words = []
             return result.text.strip()
+
+    def _stream(self, audio: np.ndarray, language: str | None) -> str:
+        """One clip through a streaming model: the audio, a second of silence
+        so the last word is not cut, then decode to the end."""
+        stream = self._recognizer.create_stream()
+        spoken = language if language in self.model.languages else "en"
+        stream.set_option("language", spoken)
+        stream.accept_waveform(16_000, audio.astype(np.float32))
+        stream.accept_waveform(16_000, np.zeros(16_000, dtype=np.float32))
+        stream.input_finished()
+        while self._recognizer.is_ready(stream):
+            self._recognizer.decode_stream(stream)
+        return str(self._recognizer.get_result(stream)).strip()
+
+
+_CJK = r"[぀-ヿ㐀-䶿一-鿿]"  # kana and Han
+_CJK_MARKS = {",": "，", "?": "？", "!": "！", ":": "：", ";": "；"}
+
+
+def _cjk_punctuation(text: str, language: str | None) -> str:
+    """Nemotron writes "，" as ", " and "？" as "?" in Chinese and Japanese, with
+    spaces between characters: full width marks, no spaces (as on Android)."""
+    if language not in ("zh", "ja"):
+        return text
+    comma = "、" if language == "ja" else "，"
+
+    def _mark(match: re.Match[str]) -> str:
+        mark = match.group(1) or match.group(2)
+        return comma if mark == "," else _CJK_MARKS[mark]
+
+    text = re.sub(rf"(?<={_CJK})\s*([,?!:;])\s*|\s*([,?!:;])\s*(?={_CJK})", _mark, text)
+    return re.sub(rf"(?<={_CJK}|[。，、？！])\s+(?={_CJK})", "", text)
+
+
+def auto_preference(language: str) -> tuple[str, ...]:
+    """The models auto mode tries for `language`, best first (may be empty)."""
+    return _AUTO_PREFERENCE.get(language, ())
+
+
+def ready_models(language: str) -> tuple[str, ...]:
+    """The downloaded models auto mode would use for `language`, best first."""
+    return tuple(
+        model_id
+        for model_id in auto_preference(language)
+        if model_id in MODELS
+        and language in MODELS[model_id].languages
+        and is_ready(MODELS[model_id])
+    )
 
 
 class SpeechRouter:
@@ -293,7 +394,9 @@ class SpeechRouter:
         self.whisper = whisper
         self.mode = mode
         self._loader = loader
-        self._loaded: SherpaTranscriber | None = None  # one extra model in memory at a time
+        # Up to MAX_LOADED extra models in memory, the least recently used dropped
+        # first: the Translate key can hear with one model while dictation uses another.
+        self._loaded: dict[str, SherpaTranscriber] = {}
         self._failed: set[str] = set()
         self._lock = threading.Lock()
         self._last_words: list[tuple[str, float]] = []
@@ -322,14 +425,23 @@ class SpeechRouter:
         """Scores under this mean unsure, for the model that did the last dictation."""
         return self._unsure_below
 
-    def pick(self, language: str | None, task: str = "transcribe") -> SherpaModel | None:
-        """The extra model to use for this dictation, or None for Whisper."""
+    MAX_LOADED = 2
+
+    def pick(
+        self, language: str | None, task: str = "transcribe", prefer: tuple[str, ...] = ()
+    ) -> SherpaModel | None:
+        """The extra model to use for this dictation, or None for Whisper.
+        `prefer` names models to try first, whatever the mode (the Translate key's
+        choice of how to hear Arabic)."""
         if language is None or task == "translate":
             return None
         if self.mode == SPEECH_ENGINE_AUTO:
             ids = _AUTO_PREFERENCE.get(language, ())
+        elif self.mode == SPEECH_ENGINE_WHISPER:
+            ids = ()
         else:
             ids = (self.mode,)
+        ids = tuple(dict.fromkeys((*prefer, *ids)))
         for model_id in ids:
             model = MODELS.get(model_id)
             if (
@@ -343,14 +455,18 @@ class SpeechRouter:
 
     def _engine(self, model: SherpaModel) -> SherpaTranscriber:
         with self._lock:
-            if self._loaded is None or self._loaded.model.id != model.id:
-                self._loaded = None  # free the old one before loading the next
-                self._loaded = self._loader(model)
-            return self._loaded
+            engine = self._loaded.pop(model.id, None)
+            if engine is None:
+                while len(self._loaded) >= self.MAX_LOADED:
+                    # Free the least recently used one before loading the next.
+                    self._loaded.pop(next(iter(self._loaded)))
+                engine = self._loader(model)
+            self._loaded[model.id] = engine  # now the most recently used
+            return engine
 
-    def warm(self, language: str | None) -> None:
+    def warm(self, language: str | None, prefer: tuple[str, ...] = ()) -> None:
         """Loads the model for `language` ahead of the first dictation."""
-        model = self.pick(language)
+        model = self.pick(language, prefer=prefer)
         if model is not None:
             try:
                 self._engine(model)
@@ -364,10 +480,11 @@ class SpeechRouter:
         initial_prompt: str | None = None,
         task: str = "transcribe",
         beam_size: int = 1,
+        prefer: tuple[str, ...] = (),
     ) -> str:
         self._last_words = []
         self._unsure_below = unsure.UNSURE_BELOW
-        model = self.pick(language, task)
+        model = self.pick(language, task, prefer)
         if model is not None:
             try:
                 engine = self._engine(model)
@@ -383,6 +500,23 @@ class SpeechRouter:
         self._last_words = list(getattr(self.whisper, "last_words", []))
         return text
 
+    def transcribe_with(self, model_id: str, audio: np.ndarray, language: str) -> str | None:
+        """`audio` heard by one named model, or None when it is not downloaded,
+        lacks the language or fails. "whisper" names Whisper itself (the Translate
+        key's second hearing when only one other model knows the language)."""
+        if model_id == "whisper":
+            try:
+                return self.whisper.transcribe(audio, language=language)
+            except Exception:  # noqa: BLE001
+                return None
+        model = MODELS.get(model_id)
+        if model is None or language not in model.languages or not is_ready(model):
+            return None
+        try:
+            return self._engine(model).transcribe(audio, language)
+        except Exception:  # noqa: BLE001
+            return None
+
     # Files need segment timestamps, which only Whisper gives here.
     def transcribe_file(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
         return self.whisper.transcribe_file(*args, **kwargs)
@@ -392,3 +526,27 @@ class SpeechRouter:
 
     def transcribe_file_detailed(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
         return self.whisper.transcribe_file_detailed(*args, **kwargs)
+
+
+class PreferringRouter:
+    """A SpeechRouter that tries `prefer` first for one dictation, with the
+    `transcribe` signature TranscribeThread calls."""
+
+    def __init__(self, router: SpeechRouter, prefer: tuple[str, ...]) -> None:
+        self.router = router
+        self.prefer = prefer
+
+    def transcribe(
+        self,
+        audio: np.ndarray,
+        language: str | None = "en",
+        initial_prompt: str | None = None,
+        task: str = "transcribe",
+        beam_size: int = 1,
+    ) -> str:
+        return self.router.transcribe(
+            audio, language, initial_prompt, task, beam_size, prefer=self.prefer
+        )
+
+    def __getattr__(self, name: str):  # noqa: ANN204 -- last_words, collect_confidence...
+        return getattr(self.router, name)

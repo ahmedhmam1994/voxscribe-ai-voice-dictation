@@ -16,6 +16,8 @@ replacements and snippets:
 `mode` picks one of the dictation modes (core/modes.py); the other options
 then override single settings of that mode. `packs` picks the term packs for
 that app (core/term_packs.py): `packs=medical+legal`, or `packs=off` for none.
+`translate_to` is the language the Translate key types in that app
+(core/translate.py): `outlook.exe => translate_to=en`.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from PySide6.QtCore import QSettings
 
 from core.modes import MODES
 from core.term_packs import BUILTIN_PACKS
+from core.translate import LANGUAGE_NAMES
 
 # option name -> kind. "language" takes a language code or "auto", "mode" a mode
 # name from core/modes.py; the rest are on/off.
@@ -38,6 +41,7 @@ OPTIONS = {
     "smart": "flag",
     "period": "flag",
     "packs": "packs",
+    "translate_to": "target",
 }
 _ON = {"on", "true", "yes", "1"}
 _OFF = {"off", "false", "no", "0"}
@@ -65,6 +69,8 @@ def parse_lines(text: str) -> dict[str, dict[str, object]]:
                 continue
             if kind == "language" and value:
                 chosen[name] = None if value == "auto" else value
+            elif kind == "target" and value in LANGUAGE_NAMES:
+                chosen[name] = value
             elif kind == "mode" and value in MODES:
                 chosen[name] = value
             elif kind == "flag" and value in _ON | _OFF:
@@ -97,7 +103,7 @@ def format_lines(profiles: dict[str, dict[str, object]]) -> str:
         for name, value in options.items():
             if OPTIONS.get(name) == "language":
                 parts.append(f"{name}={value or 'auto'}")
-            elif OPTIONS.get(name) == "mode":
+            elif OPTIONS.get(name) in ("mode", "target"):
                 parts.append(f"{name}={value}")
             elif OPTIONS.get(name) == "packs":
                 parts.append(f"{name}={'+'.join(value) if value else 'off'}")

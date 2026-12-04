@@ -10,6 +10,12 @@ out on purpose.
 
 With the definite article ("الميتنج") the result keeps the usual way of writing
 it in mixed text: "الـ meeting".
+
+Hindi has the same habit (Hinglish: "मीटिंग" for "meeting"), so its common
+spellings are on a second list, swapped only when the text has Devanagari.
+Russian, Japanese or Korean are left out on purpose: they write English
+loanwords in their own script as normal spelling, so a swap would damage
+ordinary text.
 """
 
 from __future__ import annotations
@@ -46,6 +52,41 @@ _TERMS: dict[str, tuple[str, ...]] = {
     "website": ("ويبسايت", "ويب سايت"),
 }
 
+# English word -> the spellings the models give it in Devanagari (Hindi).
+_HINDI_TERMS: dict[str, tuple[str, ...]] = {
+    "meeting": ("मीटिंग", "मिटिंग", "मीटींग"),
+    "report": ("रिपोर्ट", "रिपोट"),
+    "client": ("क्लाइंट", "क्लायंट", "क्लाइंट्स"),
+    "launch": ("लॉन्च", "लांच", "लॉंच", "लान्च"),
+    "update": ("अपडेट", "अपडेट्स"),
+    "pricing": ("प्राइसिंग",),
+    "email": ("ईमेल", "इमेल", "ई-मेल"),
+    "link": ("लिंक",),
+    "file": ("फाइल", "फ़ाइल"),
+    "deadline": ("डेडलाइन",),
+    "project": ("प्रोजेक्ट", "प्रोजेक्ट्स"),
+    "team": ("टीम",),
+    "design": ("डिज़ाइन", "डिजाइन"),
+    "server": ("सर्वर",),
+    "data": ("डेटा", "डाटा"),
+    "demo": ("डेमो",),
+    "feedback": ("फीडबैक", "फ़ीडबैक"),
+    "profile": ("प्रोफाइल", "प्रोफ़ाइल"),
+    "application": ("एप्लीकेशन", "एप्लिकेशन", "ऐप्लिकेशन"),
+    "online": ("ऑनलाइन", "ओनलाइन"),
+    "offline": ("ऑफलाइन", "ऑफ़लाइन"),
+    "order": ("ऑर्डर", "आर्डर"),
+    "message": ("मैसेज", "मेसेज"),
+    "password": ("पासवर्ड",),
+    "software": ("सॉफ्टवेयर", "सॉफ़्टवेयर", "सोफ्टवेयर"),
+    "website": ("वेबसाइट",),
+    "office": ("ऑफिस", "ऑफ़िस", "आफिस"),
+    "laptop": ("लैपटॉप",),
+    "presentation": ("प्रेजेंटेशन", "प्रेज़ेंटेशन"),
+    "call": ("कॉल",),
+    "app": ("ऐप",),
+}
+
 _DIACRITICS = re.compile("[ً-ٰٟـ]")
 _ARABIC_TOKEN = re.compile("[ء-يٱ-ۓً-ٟـ]+")
 _HAS_ARABIC = re.compile("[؀-ۿ]")
@@ -66,8 +107,21 @@ _LOOKUP: dict[str, str] = {
 }
 
 
+_DEVANAGARI_TOKEN = re.compile("[\u0900-\u0963\u0971-\u097f]+")
+_NUKTA = "\u093c"
+_HINDI_LOOKUP: dict[str, str] = {
+    spelling.replace(_NUKTA, ""): english
+    for english, spellings in _HINDI_TERMS.items()
+    for spelling in spellings
+}
+
+
 def apply_arabic_terms(text: str) -> str:
-    """Swaps listed Arabic-letter spellings for the English word."""
+    """Swaps listed Arabic-letter and Devanagari spellings for the English word."""
+    if _DEVANAGARI_TOKEN.search(text):
+        text = _DEVANAGARI_TOKEN.sub(
+            lambda m: _HINDI_LOOKUP.get(m.group(0).replace(_NUKTA, ""), m.group(0)), text
+        )
     if not _HAS_ARABIC.search(text):
         return text
 

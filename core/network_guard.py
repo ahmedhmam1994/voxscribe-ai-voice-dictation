@@ -1,6 +1,9 @@
 """Proven offline mode -- a Pro feature (see core/license.py).
 
-Two jobs, both at the lowest level Python offers so no library can slip past:
+Two jobs, at the lowest level Python offers, so every Python library goes
+through it. It cannot see native code (DLLs) or other programs opening their own
+connections; none of the native parts of VoxScribe (the speech models, Qt) go
+online by themselves, so in practice the app's own traffic is all covered:
 
 1. A log of every host this process looks up or connects to, kept in a small
    file on this PC. It is the evidence behind "your audio never leaves your

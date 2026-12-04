@@ -80,3 +80,32 @@ def focus_window(hwnd: int) -> bool:
     if _user32.IsIconic(hwnd):
         _user32.ShowWindow(hwnd, _SW_RESTORE)
     return bool(_user32.SetForegroundWindow(hwnd))
+
+
+class _GUITHREADINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("hwndActive", wintypes.HWND),
+        ("hwndFocus", wintypes.HWND),
+        ("hwndCapture", wintypes.HWND),
+        ("hwndMenuOwner", wintypes.HWND),
+        ("hwndMoveSize", wintypes.HWND),
+        ("hwndCaret", wintypes.HWND),
+        ("rcCaret", wintypes.RECT),
+    ]
+
+
+def caret_spot() -> tuple[int, int, int] | None:
+    """(window, x, y) of the text caret in the focused window, or None where
+    the app does not show a system caret (most browsers and Electron apps).
+    Lets the app see a mouse click that moved the caret between two
+    dictations, which the key hook cannot."""
+    info = _GUITHREADINFO(cbSize=ctypes.sizeof(_GUITHREADINFO))
+    try:
+        if not _user32.GetGUIThreadInfo(0, ctypes.byref(info)) or not info.hwndCaret:
+            return None
+    except OSError:
+        return None
+    return (int(info.hwndCaret), info.rcCaret.left, info.rcCaret.top)
+

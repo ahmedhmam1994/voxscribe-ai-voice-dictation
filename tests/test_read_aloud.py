@@ -34,7 +34,8 @@ def test_text_travels_in_the_environment_not_the_command_line(monkeypatch):
     args, kwargs, _process = calls[0]
     assert text not in " ".join(args)
     assert kwargs["env"]["VOXSCRIBE_SPEAK"] == text
-    assert args[0] == "powershell.exe"
+    # The full System32 path, never a bare name another folder could shadow.
+    assert args[0].lower().endswith(r"system32\windowspowershell\v1.0\powershell.exe")
     assert read_aloud.is_speaking()
 
 

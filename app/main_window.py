@@ -86,6 +86,7 @@ from app.meeting_controller import RECORDING as MEETING_RECORDING
 from app.meeting_controller import MeetingController, elapsed_text
 from app.motion import animate_progress, fade_in
 from app.speed_test import SpeedTestDialog
+from app.splash import StartupBanner
 from app.teach_dialog import TeachDialog
 from app.version import __version__
 from app.welcome import WelcomeDialog
@@ -127,6 +128,7 @@ from core import (
     templates,
     term_packs,
     transcript_export,
+    translate,
     unsure,
     vocab_learner,
     voice_profile,
@@ -150,7 +152,12 @@ from core.captions import review_flags, split_segments_timed
 from core.chime import make_chime
 from core.cleanup import clean_transcript, joining_space
 from core.crash_reporter import LOG_DIR as CRASH_LOG_DIR
-from core.focused_window import focus_window, foreground_process_name, foreground_window_handle
+from core.focused_window import (
+    caret_spot,
+    focus_window,
+    foreground_process_name,
+    foreground_window_handle,
+)
 from core.hold_gate import HoldGate
 from core.password_field import focused_is_password
 from core.redo import (
@@ -284,6 +291,14 @@ def _icon_library(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
     return _load_svg_icon("library", size, color)
 
 
+def _icon_assistant(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
+    return _load_svg_icon("sparkles", size, color)
+
+
+def _icon_translate(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
+    return _load_svg_icon("languages", size, color)
+
+
 class _StatusDot(QWidget):
     """Small solid-color circle used inside the status pill."""
 
@@ -310,6 +325,8 @@ PAGE_FILES = 1
 PAGE_INSIGHTS = 2
 PAGE_WORDS = 3
 PAGE_LIBRARY = 4
+PAGE_ASSISTANT = 5
+PAGE_TRANSLATE = 6
 
 
 class StatusPill(QWidget):
@@ -364,6 +381,11 @@ class HotkeyBridge(QObject):
     # The Ask key's model work finished on a worker thread:
     # (kind "edit" or "ask", result tuple or None, error message or None).
     ask_done = Signal(str, object, object)
+    # The Pro Translate key (core/translate.py): press/release, and the
+    # translation finished on a worker thread: (result tuple or None, error or None).
+    translate_press_requested = Signal()
+    translate_release_requested = Signal()
+    translate_done = Signal(object, object)
     # The Try harder key (core/redo.py).
     redo_requested = Signal()
     redo_too_late = Signal()
@@ -817,6 +839,41 @@ def _ask_text(parent, title: str, label: str, text: str = "") -> tuple[str, bool
     accepted = dialog.exec() == QDialog.Accepted
     return dialog.textValue(), accepted
 
+
+# The Assistant and Translate pages sit in the main window but use the same
+# dropdowns and text boxes as Settings.
+FEATURE_PAGE_STYLESHEET = f"""
+QComboBox {{
+    background: {BG_CARD};
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 22px;
+}}
+QComboBox:hover {{
+    border: 1px solid {ACCENT};
+}}
+QComboBox QAbstractItemView {{
+    background: {BG_CARD};
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER};
+    outline: none;
+    selection-background-color: {ACCENT};
+    selection-color: #ffffff;
+}}
+QPlainTextEdit {{
+    background: {BG_CARD};
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+}}
+QPlainTextEdit:focus {{
+    border: 1px solid {ACCENT};
+}}
+"""
 
 SETTINGS_DIALOG_STYLESHEET = f"""
 QDialog, QWidget#settingsPage {{
@@ -1574,6 +1631,11 @@ class MainWindow(QMainWindow):
         self._ask_selection = ""
         self._ask_hwnd = None
         self._ask_trial_feature = ""
+        self._translate_pending = False
+        self._translate_session = False
+        self._translate_trial = False
+        # (router, model id, audio, language) for the "both" hearing, or None.
+        self._translate_second_hearing = None
         # Words Whisper was unsure about in the dictation being delivered.
         self._unsure_words: list[str] = []
         self._startup_box: QMessageBox | None = None
@@ -1656,6 +1718,8 @@ class MainWindow(QMainWindow):
         _add_nav("Files", _icon_upload(17, TEXT_MUTED), PAGE_FILES)
         _add_nav("Library", _icon_library(17, TEXT_MUTED), PAGE_LIBRARY)
         _add_nav("My words", _icon_words(17, TEXT_MUTED), PAGE_WORDS)
+        _add_nav("Assistant", _icon_assistant(17, TEXT_MUTED), PAGE_ASSISTANT)
+        _add_nav("Translate", _icon_translate(17, TEXT_MUTED), PAGE_TRANSLATE)
         _add_nav("Insights", _icon_insights(17, TEXT_MUTED), PAGE_INSIGHTS)
 
         sidebar_layout.addStretch(1)
@@ -2169,6 +2233,9 @@ class MainWindow(QMainWindow):
         self._hotkey_bridge.ask_press_requested.connect(self._handle_ask_press)
         self._hotkey_bridge.ask_release_requested.connect(self._handle_hotkey_release)
         self._hotkey_bridge.ask_done.connect(self._on_ask_done)
+        self._hotkey_bridge.translate_press_requested.connect(self._handle_translate_press)
+        self._hotkey_bridge.translate_release_requested.connect(self._handle_hotkey_release)
+        self._hotkey_bridge.translate_done.connect(self._on_translate_done)
         self._hotkey_bridge.redo_requested.connect(self._try_harder)
         self._hotkey_bridge.hands_free_requested.connect(self._toggle_hands_free)
         self._hotkey_bridge.redo_too_late.connect(self._redo_too_late)
@@ -2195,6 +2262,9 @@ class MainWindow(QMainWindow):
         # front (see _joining_space). Enter, Tab or a key that moves the caret
         # pressed in between means a new line or another spot: no space.
         self._caret_moved = True
+        # Where the caret sat just after the last typing (focused_window.
+        # caret_spot): a mouse click elsewhere also means no joining space.
+        self._last_caret: tuple[int, int, int] | None = None
         self._typing_until = 0.0
         self._join_hook = None
         self._redo_hook = None
@@ -2219,6 +2289,7 @@ class MainWindow(QMainWindow):
         self._inbox_release_hook = None
         self._ask_press_hook = None
         self._ask_release_hook = None
+        self._translate_hook = None
         self._hands_free_hook = None
         self._hands_free: HandsFreeThread | None = None
         self._hands_free_params: tuple = (None, None, "transcribe")
@@ -2252,6 +2323,8 @@ class MainWindow(QMainWindow):
         self._build_insights_page()
         self._build_words_page()
         self._build_library_page()
+        self._build_assistant_page()
+        self._build_translate_page()
         # "Keep for" is checked at every start, so old items go even when the
         # app runs for days without the Library being opened.
         library.apply_retention()
@@ -2263,6 +2336,7 @@ class MainWindow(QMainWindow):
         self._watch_caret_keys()
         self._sync_ready_stream()
 
+        self._startup_banner: StartupBanner | None = None
         self._setup_tray_icon()
         self._announce_whats_new()
 
@@ -2357,6 +2431,7 @@ class MainWindow(QMainWindow):
             self._inbox_release_hook,
             self._ask_press_hook,
             self._ask_release_hook,
+            self._translate_hook,
             self._hands_free_hook,
             self._redo_hook,
         ):
@@ -2374,6 +2449,7 @@ class MainWindow(QMainWindow):
         self._inbox_release_hook = None
         self._ask_press_hook = None
         self._ask_release_hook = None
+        self._translate_hook = None
         self._hands_free_hook = None
         self._redo_hook = None
         self._hold_gate = None
@@ -2434,15 +2510,23 @@ class MainWindow(QMainWindow):
                 self._ask_press_hook = keyboard.hook_key(
                     ask_key, self._on_ask_key_event, suppress=True
                 )
+            translate_key = hotkey_settings.get_translate_hotkey()
+            if translate_key and translate_key not in (self._hotkey, second, inbox_key, ask_key):
+                # Kept from the app, like the Ask key.
+                self._translate_hook = keyboard.hook_key(
+                    translate_key, self._on_translate_key_event, suppress=True
+                )
             hands_free_key = hotkey_settings.get_hands_free_hotkey()
-            if hands_free_key and hands_free_key not in (self._hotkey, second, inbox_key, ask_key):
+            if hands_free_key and hands_free_key not in (
+                self._hotkey, second, inbox_key, ask_key, translate_key
+            ):
                 # Kept from the app too (F4 repeats the last action in Word).
                 self._hands_free_hook = keyboard.hook_key(
                     hands_free_key, self._on_hands_free_key_event, suppress=True
                 )
             redo_key = hotkey_settings.get_redo_hotkey()
             if redo_key and redo_key not in (
-                self._hotkey, second, inbox_key, ask_key, hands_free_key
+                self._hotkey, second, inbox_key, ask_key, translate_key, hands_free_key
             ):
                 self._redo_hook = keyboard.hook_key(redo_key, self._on_redo_key, suppress=True)
         except Exception as exc:  # noqa: BLE001
@@ -2694,12 +2778,15 @@ class MainWindow(QMainWindow):
             "What Pro adds:\n"
             "- The Ask key: select text anywhere and say what to do with it, or ask "
             "what you said before and get the answer from your own Library.\n"
+            "- The Translate key: speak one language and type another, translated "
+            "on this PC.\n"
             "- Fill a whole form by voice, and rewrite text by saying how.\n"
             "- Paste a link and have the page read into your text.\n"
             "- Snippets and fill-in templates with live {date}, {time} and {clipboard}.\n"
             "- Per-app profiles, a second-language key and speaker labels on files.\n"
             "- Medium and Large Whisper models for higher accuracy (they need a faster PC).\n"
-            "The Ask key, form fill, the assistant and links give you 3 free tries each. "
+            "The Ask and Translate keys, form fill, the assistant and links give you 3 "
+            "free tries each. "
             "Dictation and everything else stays free, with no account."
         )
         license_benefits_label.setWordWrap(True)
@@ -2719,7 +2806,7 @@ class MainWindow(QMainWindow):
         license_buy_button.setCursor(Qt.PointingHandCursor)
         def _open_buy_page() -> None:
             firstrun.step("pro_buy_clicked", code="settings")
-            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom")
+            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
 
         license_buy_button.clicked.connect(_open_buy_page)
         layout.addWidget(license_buy_button)
@@ -3020,47 +3107,7 @@ class MainWindow(QMainWindow):
         translate_hint.setWordWrap(True)
         layout.addWidget(translate_hint)
 
-        def _run_download(title: str, question: str, work, on_done, on_cancel=None) -> None:  # noqa: ANN001
-            """Asks first, then runs `work(progress_callback)` on a thread behind a
-            progress dialog. Used by the GPU libraries and the speech models."""
-
-            def _cancel() -> None:
-                if on_cancel is not None:
-                    on_cancel()
-
-            if hotkey_settings.get_offline_mode_enabled():
-                QMessageBox.information(
-                    self,
-                    "Offline mode is on",
-                    "Offline mode blocks downloads. Turn it off in Settings, download, "
-                    "then turn it back on.",
-                )
-                _cancel()
-                return
-            if QMessageBox.question(self, title, question) != QMessageBox.Yes:
-                _cancel()
-                return
-            progress = QProgressDialog("Starting download...", None, 0, 0, self)
-            progress.setWindowTitle(title.rstrip("?"))
-            progress.setWindowModality(Qt.WindowModal)
-            progress.setMinimumDuration(0)
-            progress.show()
-            thread = DownloadThread(work, self)
-            thread.status.connect(progress.setLabelText)
-
-            def _finished(error: str | None) -> None:
-                progress.close()
-                if error:
-                    _cancel()
-                    QMessageBox.warning(self, title.rstrip("?"), f"Download failed: {error}")
-                else:
-                    on_done()
-
-            thread.done.connect(lambda: _finished(None))
-            thread.failed.connect(_finished)
-            thread.finished.connect(thread.deleteLater)
-            self._download_thread = thread  # keep a reference while it runs
-            thread.start()
+        _run_download = self._run_download
 
         layout = speech
         engine_label = QLabel("SPEECH ENGINE")
@@ -3151,103 +3198,6 @@ class MainWindow(QMainWindow):
             layout.addLayout(row)
 
         _refresh_engine_rows()
-
-        # -- the rewrite assistant (core/assistant.py) -----------------------
-        layout = speech
-        assistant_label = QLabel("REWRITE ASSISTANT")
-        assistant_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(assistant_label)
-        assistant_hint = QLabel(
-            'Right after a dictation, say "make it formal", "make it friendly", '
-            '"make it shorter", "bullet points" or "fix the grammar", and VoxScribe '
-            "rewrites what it just typed. A language model does it on this PC, offline; "
-            "nothing is sent. It uses your graphics card when it can, and checks that "
-            "every number you said is still there before typing. Pro, with 3 free tries."
-        )
-        assistant_hint.setObjectName("settingsHint")
-        assistant_hint.setWordWrap(True)
-        layout.addWidget(assistant_hint)
-
-        assistant_combo = self._new_settings_combo()
-        for model_id, model in assistant.MODELS.items():
-            assistant_combo.addItem(f"{model.label} ({model.size / 1e9:.1f} GB)", model_id)
-        assistant_combo.setCurrentIndex(max(0, assistant_combo.findData(assistant.get_model_id())))
-        layout.addWidget(assistant_combo)
-        assistant_advice = QLabel(assistant.MODEL_ADVICE.get(assistant.get_model_id(), ""))
-        assistant_advice.setObjectName("settingsHint")
-        assistant_advice.setWordWrap(True)
-        layout.addWidget(assistant_advice)
-
-        assistant_row = QHBoxLayout()
-        assistant_status = QLabel()
-        assistant_status.setObjectName("settingsHint")
-        assistant_status.setWordWrap(True)
-        assistant_row.addWidget(assistant_status, stretch=1)
-        assistant_folder_button = QPushButton("Change folder...")
-        assistant_folder_button.setObjectName("secondaryButton")
-        assistant_folder_button.setCursor(Qt.PointingHandCursor)
-        assistant_folder_button.setMinimumHeight(30)
-        assistant_row.addWidget(assistant_folder_button)
-        assistant_button = QPushButton()
-        assistant_button.setObjectName("secondaryButton")
-        assistant_button.setCursor(Qt.PointingHandCursor)
-        assistant_button.setMinimumHeight(30)
-        assistant_row.addWidget(assistant_button)
-        layout.addLayout(assistant_row)
-
-        def _refresh_assistant_row() -> None:
-            ready = assistant.is_ready()
-            where = assistant.get_folder()
-            if ready:
-                assistant_status.setText(f"Downloaded, in {where}")
-                assistant_button.setText("Remove")
-            else:
-                missing = assistant.download_bytes() / 1e9
-                assistant_status.setText(f"Not downloaded ({missing:.1f} GB), goes to {where}")
-                assistant_button.setText("Download")
-
-        def _pick_assistant_model() -> None:
-            self._assistant.stop()
-            assistant.set_model_id(assistant_combo.currentData())
-            assistant_advice.setText(assistant.MODEL_ADVICE.get(assistant.get_model_id(), ""))
-            _refresh_assistant_row()
-
-        def _on_assistant_button() -> None:
-            model = assistant.MODELS[assistant.get_model_id()]
-            if assistant.is_ready():
-                answer = QMessageBox.question(
-                    self,
-                    "Remove the assistant model?",
-                    f"Delete {model.label} from this PC? You can download it again.",
-                )
-                if answer == QMessageBox.Yes:
-                    self._assistant.stop()
-                    assistant.remove()
-                    _refresh_assistant_row()
-                return
-            _run_download(
-                f"Download {model.label}?",
-                f"This downloads {model.label} (about {assistant.download_bytes() / 1e9:.1f} GB) "
-                "from Hugging Face, and the llama.cpp runtime from GitHub, into "
-                f"{assistant.get_folder()}. Nothing about you or your text is sent. Continue?",
-                lambda progress: assistant.download(progress=progress),
-                _refresh_assistant_row,
-            )
-
-        def _change_assistant_folder() -> None:
-            chosen = QFileDialog.getExistingDirectory(
-                self, "Where should the assistant model go?", str(assistant.get_folder())
-            )
-            if not chosen:
-                return
-            self._assistant.stop()
-            assistant.set_folder(Path(chosen))
-            _refresh_assistant_row()
-
-        assistant_combo.currentIndexChanged.connect(lambda _i: _pick_assistant_model())
-        assistant_button.clicked.connect(_on_assistant_button)
-        assistant_folder_button.clicked.connect(_change_assistant_folder)
-        _refresh_assistant_row()
 
         layout = speech
         model_label = QLabel("WHISPER MODEL SIZE")
@@ -3465,14 +3415,16 @@ class MainWindow(QMainWindow):
         unsure_hint.setWordWrap(True)
         layout.addWidget(unsure_hint)
 
-        arabic_terms_checkbox = QCheckBox("Write English work words in English letters (Arabic)")
+        arabic_terms_checkbox = QCheckBox(
+            "Write English work words in English letters (Arabic, Hindi)"
+        )
         arabic_terms_checkbox.setChecked(hotkey_settings.get_arabic_terms_enabled())
         layout.addWidget(arabic_terms_checkbox)
 
         arabic_terms_hint = QLabel(
-            "When you mix English words into Arabic, speech models write them in "
-            "Arabic letters (ميتنج, ريبورت). This swaps a short list of common work "
-            "words back (meeting, report, client, launch, update, pricing, email...). "
+            "When you mix English words into Arabic or Hindi, speech models write them "
+            "in Arabic or Devanagari letters (ميتنج, मीटिंग). This swaps a short list of "
+            "common work words back (meeting, report, client, launch, update, pricing, email...). "
             "Only those words change. Off by default."
         )
         arabic_terms_hint.setObjectName("settingsHint")
@@ -4031,31 +3983,6 @@ class MainWindow(QMainWindow):
 
         inbox_browse.clicked.connect(_browse_inbox)
 
-        ask_label = QLabel("ASK KEY (PRO)")
-        ask_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(ask_label)
-        ask_key_combo = QComboBox()
-        ask_key_combo.addItem("Off", "")
-        for key in hotkey_settings.AVAILABLE_HOTKEYS:
-            if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
-                ask_key_combo.addItem(key.upper(), key)
-        ask_key_combo.setCurrentIndex(
-            max(0, ask_key_combo.findData(hotkey_settings.get_ask_hotkey()))
-        )
-        layout.addWidget(ask_key_combo)
-        ask_hint = QLabel(
-            "Select text in any app, hold this key and say what to do: \"make this "
-            "shorter\", \"translate this to Spanish\", \"reply saying Thursday works\". "
-            "The result replaces the selection. With nothing selected, ask your past self: "
-            "\"what did I tell John about the budget last week?\" is answered from your "
-            "Library, with the notes it came from. Uses the rewrite assistant on this PC; "
-            "nothing is sent anywhere. Pro, with "
-            f"{hotkey_settings.FREE_FEATURE_TRIALS} free tries of each."
-        )
-        ask_hint.setObjectName("settingsHint")
-        ask_hint.setWordWrap(True)
-        layout.addWidget(ask_hint)
-
         hands_free_label = QLabel("HANDS-FREE KEY (PRO)")
         hands_free_label.setObjectName("settingsSectionLabel")
         layout.addWidget(hands_free_label)
@@ -4386,6 +4313,11 @@ class MainWindow(QMainWindow):
         auto_start_checkbox = QCheckBox("Start VoxScribe automatically when Windows starts")
         auto_start_checkbox.setChecked(hotkey_settings.get_auto_start())
         layout.addWidget(auto_start_checkbox)
+        open_window_checkbox = QCheckBox(
+            "Open this window when you start VoxScribe yourself"
+        )
+        open_window_checkbox.setChecked(hotkey_settings.get_open_window_on_start())
+        layout.addWidget(open_window_checkbox)
 
         appearance_label = QLabel("APPEARANCE")
         appearance_label.setObjectName("settingsSectionLabel")
@@ -4519,9 +4451,9 @@ class MainWindow(QMainWindow):
             if new_arabic_terms != hotkey_settings.get_arabic_terms_enabled():
                 hotkey_settings.set_arabic_terms_enabled(new_arabic_terms)
                 changes.append(
-                    "English words in Arabic dictation will be written in English letters."
+                    "English words in Arabic and Hindi will be written in English letters."
                     if new_arabic_terms
-                    else "English words in Arabic dictation left as the model wrote them."
+                    else "English words in Arabic and Hindi left as the model wrote them."
                 )
 
             new_spoken = spoken_formats_checkbox.isChecked()
@@ -4573,6 +4505,7 @@ class MainWindow(QMainWindow):
                 self._hotkey,
                 hotkey_settings.get_second_hotkey(),
                 hotkey_settings.get_ask_hotkey(),
+                hotkey_settings.get_translate_hotkey(),
             }
             if new_inbox_key and new_inbox_key in reserved_keys:
                 changes.append(f"Inbox key not changed: {new_inbox_key.upper()} is already in use.")
@@ -4589,30 +4522,13 @@ class MainWindow(QMainWindow):
                     else "Notes inbox key off."
                 )
 
-            new_ask_key = ask_key_combo.currentData()
-            taken = {
-                self._hotkey,
-                hotkey_settings.get_second_hotkey(),
-                hotkey_settings.get_inbox_hotkey(),
-                redo_key_combo.currentData(),
-            }
-            if new_ask_key and new_ask_key in taken:
-                changes.append(f"Ask key not changed: {new_ask_key.upper()} is already in use.")
-            elif new_ask_key != hotkey_settings.get_ask_hotkey():
-                hotkey_settings.set_ask_hotkey(new_ask_key)
-                self._register_global_hotkey()
-                if new_ask_key:
-                    firstrun.feature("ask_key")
-                changes.append(
-                    f"Ask key set to {new_ask_key.upper()}." if new_ask_key else "Ask key off."
-                )
-
             new_hands_free_key = hands_free_key_combo.currentData()
             taken = {
                 self._hotkey,
                 hotkey_settings.get_second_hotkey(),
                 hotkey_settings.get_inbox_hotkey(),
                 hotkey_settings.get_ask_hotkey(),
+                hotkey_settings.get_translate_hotkey(),
                 redo_key_combo.currentData(),
             }
             if new_hands_free_key and new_hands_free_key in taken:
@@ -4846,6 +4762,7 @@ class MainWindow(QMainWindow):
                     else "Disabled apps list cleared."
                 )
 
+            hotkey_settings.set_open_window_on_start(open_window_checkbox.isChecked())
             new_auto_start = auto_start_checkbox.isChecked()
             if new_auto_start != hotkey_settings.get_auto_start():
                 try:
@@ -4871,7 +4788,7 @@ class MainWindow(QMainWindow):
         live_labels = {
             license_status_label, license_benefits_label, license_compare_label,
             model_hint, gpu_hint, packs_hint, teach_hint, snippets_hint,
-            templates_hint, assistant_status, word_lists_result, learn_result,
+            templates_hint, word_lists_result, learn_result,
             mic_test_status, stats_value, version_value,
         }  # fmt: skip
 
@@ -5339,13 +5256,25 @@ class MainWindow(QMainWindow):
                 QSystemTrayIcon.MessageIcon.Warning,
                 6000,
             )
-        else:
-            self._tray_notify(
-                "VoxScribe",
-                f"Running in the background. Hold {self._hotkey.upper()} anywhere to dictate.",
-                QSystemTrayIcon.MessageIcon.Information,
-                4000,
-            )
+        elif hotkey_settings.get_last_seen_version() is not None:
+            # A brand-new install gets the welcome instead (_announce_whats_new).
+            self._show_startup_banner()
+
+    def _show_startup_banner(self) -> None:
+        """The start-up card (app/splash.py): starting, then ready."""
+        banner = StartupBanner(self.windowIcon(), self._hotkey)
+        banner.destroyed.connect(lambda: setattr(self, "_startup_banner", None))
+        self._startup_banner = banner
+        banner.show_centered()
+
+    def _startup_banner_ready(self, ok: bool) -> None:
+        banner = self._startup_banner
+        if banner is None:
+            return
+        try:
+            banner.set_ready() if ok else banner.set_failed()
+        except RuntimeError:  # already closed and deleted
+            self._startup_banner = None
 
     def _on_tray_activated(self, reason) -> None:  # noqa: ANN001
         if reason in (
@@ -5793,7 +5722,7 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is pro_button:
             firstrun.step("pro_buy_clicked", code="summary")
-            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom")
+            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
 
     # -- model loading --------------------------------------------------
 
@@ -5832,12 +5761,14 @@ class MainWindow(QMainWindow):
         self._set_status("Ready", "ready")
         self.record_button.setEnabled(True)
         self._set_import_enabled(True)
+        self._startup_banner_ready(True)
 
     def _on_model_load_failed(self, message: str) -> None:
         firstrun.step("model_failed", code=firstrun.classify_model_error(message))
         self._model_progress.hide()
         self._model_failed = True
         self._set_status("Model failed to load. Click Retry.", "error")
+        self._startup_banner_ready(False)
         self.transcript_area.append(
             "[error] The speech model could not be loaded: "
             f"{message}\nVoxScribe already tried to repair its download once. "
@@ -5910,6 +5841,47 @@ class MainWindow(QMainWindow):
             else ask_library.build_messages("OK", [])
         )
         threading.Thread(target=self._assistant.warm_up, args=(messages,), daemon=True).start()
+
+    def _handle_translate_press(self) -> None:
+        """Pro: the Translate key. Dictates in the language set for it, then
+        the assistant translates and the translation is typed."""
+        if not self._hotkey_key_down and self.stream is None:
+            source = hotkey_settings.get_translate_source()
+            self._language_override = (source,) if source else None
+            self._translate_pending = True
+            self._warm_translator()
+            self._warm_translate_hearing(source or self._effective_language())
+        self._handle_hotkey_press()
+        self._translate_pending = False
+
+    def _warm_translate_hearing(self, language: str | None) -> None:
+        """Loads the speech model(s) picked for the Translate key while the user
+        talks: Cohere is not the normal Arabic model, so it may not be loaded."""
+        prefer, second = self._translate_hearing_plan(language)
+        router = self._translate_router() if prefer else None
+        if router is None:
+            return
+
+        def _load() -> None:
+            router.warm(language, prefer)
+            if second is not None:
+                router.warm(language, (second,))
+
+        threading.Thread(target=_load, daemon=True).start()
+
+    def _warm_translator(self) -> None:
+        """Starts the translation model while the user is still talking."""
+        if not assistant.translate_ready() or self._assistant_busy:
+            return
+        trials_left = hotkey_settings.get_feature_trials_left("translate")
+        if not hotkey_license.is_pro() and trials_left <= 0:
+            return
+        messages = translate.build_messages("OK.", hotkey_settings.get_translate_target())
+        threading.Thread(
+            target=self._assistant.warm_up,
+            args=(messages, assistant.translate_model_id()),
+            daemon=True,
+        ).start()
 
     def _handle_alt_press(self) -> None:
         """Pro: the second key dictates in its own language."""
@@ -6333,6 +6305,7 @@ class MainWindow(QMainWindow):
         firstrun.step("first_press", once=True)
         self._inbox_session, self._inbox_pending = self._inbox_pending, False
         self._ask_session, self._ask_pending = self._ask_pending, False
+        self._translate_session, self._translate_pending = self._translate_pending, False
         read_aloud.stop()
         # A new dictation starts: the previous one can no longer be redone.
         self._clear_redo()
@@ -6496,7 +6469,11 @@ class MainWindow(QMainWindow):
             hotkey_settings.custom_vocabulary_prompt(
                 self._recording_profile.get("packs"), getattr(self, "_context_terms", [])
             ),
-            "translate" if hotkey_settings.get_translate_to_english_enabled() else "transcribe",
+            # The Translate key needs what was said in the language it was said
+            # in; the assistant translates it.
+            "translate"
+            if hotkey_settings.get_translate_to_english_enabled() and not self._translate_session
+            else "transcribe",
         )
         # Kept in memory only, for Try harder; dropped once the text is typed
         # and the redo window passes (core/redo.py).
@@ -6504,7 +6481,11 @@ class MainWindow(QMainWindow):
         self._last_audio_params = params
         if hasattr(self.transcriber, "collect_confidence"):
             self.transcriber.collect_confidence = hotkey_settings.get_mark_unsure_words()
-        self._worker = TranscribeThread(self.transcriber, audio, *params)
+        transcriber = self.transcriber
+        self._translate_second_hearing = None
+        if self._translate_session:
+            transcriber = self._translate_hearing_transcriber(params[0], audio)
+        self._worker = TranscribeThread(transcriber, audio, *params)
         self._language_override = None
         self._worker.done.connect(self._on_transcribed)
         self._worker.failed.connect(self._on_transcribe_failed)
@@ -6580,6 +6561,11 @@ class MainWindow(QMainWindow):
             # the Library, never typed as dictation.
             self._ask_session = False
             self._on_ask_spoken(text)
+            return
+        if self._translate_session:
+            # The Translate key: no spoken commands, the words are translated.
+            self._translate_session = False
+            self._on_translate_spoken(text)
             return
         self._unsure_words = (
             unsure.unsure_words(
@@ -6740,6 +6726,14 @@ class MainWindow(QMainWindow):
             self._hotkey_bridge.ask_press_requested.emit()
         else:
             self._hotkey_bridge.ask_release_requested.emit()
+        return False
+
+    def _on_translate_key_event(self, event) -> bool:  # noqa: ANN001
+        """Runs on the keyboard hook's thread; the key never reaches the app."""
+        if event.event_type == "down":
+            self._hotkey_bridge.translate_press_requested.emit()
+        else:
+            self._hotkey_bridge.translate_release_requested.emit()
         return False
 
     def _on_hands_free_key_event(self, event) -> bool:  # noqa: ANN001
@@ -7374,6 +7368,10 @@ class MainWindow(QMainWindow):
             self._refresh_my_words()
         if index == PAGE_LIBRARY:
             self._refresh_library()
+        if index == PAGE_ASSISTANT:
+            self._refresh_assistant_page()
+        if index == PAGE_TRANSLATE:
+            self._refresh_translate_page()
 
     # -- recent file and link transcripts ----------------------------------
 
@@ -7901,6 +7899,508 @@ class MainWindow(QMainWindow):
         actions.addStretch(1)
         page.addLayout(actions)
 
+    def _run_download(self, title: str, question: str, work, on_done, on_cancel=None) -> None:  # noqa: ANN001
+        """Asks first, then runs `work(progress_callback)` on a thread behind a
+        progress dialog. Used by the GPU libraries and the speech models."""
+
+        def _cancel() -> None:
+            if on_cancel is not None:
+                on_cancel()
+
+        if hotkey_settings.get_offline_mode_enabled():
+            QMessageBox.information(
+                self,
+                "Offline mode is on",
+                "Offline mode blocks downloads. Turn it off in Settings, download, "
+                "then turn it back on.",
+            )
+            _cancel()
+            return
+        if QMessageBox.question(self, title, question) != QMessageBox.Yes:
+            _cancel()
+            return
+        progress = QProgressDialog("Starting download...", None, 0, 0, self)
+        progress.setWindowTitle(title.rstrip("?"))
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.show()
+        thread = DownloadThread(work, self)
+        thread.status.connect(progress.setLabelText)
+
+        def _finished(error: str | None) -> None:
+            progress.close()
+            if error:
+                _cancel()
+                QMessageBox.warning(self, title.rstrip("?"), f"Download failed: {error}")
+            else:
+                on_done()
+
+        thread.done.connect(lambda: _finished(None))
+        thread.failed.connect(_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._download_thread = thread  # keep a reference while it runs
+        thread.start()
+
+
+    # -- The Assistant and Translate pages ---------------------------------
+    # Each feature has its own page in the sidebar, like My words and the
+    # Library: its key, its model and the user's own rules for it. Changes
+    # apply at once, nothing waits for a Save button.
+
+    def _new_feature_page(self, title: str, subtitle: str) -> QVBoxLayout:
+        content = QWidget()
+        page = QVBoxLayout(content)
+        page.setContentsMargins(36, 26, 36, 22)
+        page.setSpacing(10)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea { border: none; background: transparent; }"
+            "QScrollArea > QWidget > QWidget { background: transparent; }"
+        )
+        scroll.setWidget(content)
+        content.setStyleSheet(FEATURE_PAGE_STYLESHEET)
+        self._pages.addWidget(scroll)
+        hero = QWidget()
+        hero.setObjectName("heroBanner")
+        hero.setFixedHeight(84)
+        hero_text = QVBoxLayout(hero)
+        hero_text.setContentsMargins(24, 10, 18, 10)
+        hero_text.setSpacing(2)
+        hero_text.addStretch(1)
+        hero_title = QLabel(title)
+        hero_title.setObjectName("heroTitle")
+        hero_text.addWidget(hero_title)
+        hero_subtitle = QLabel(subtitle)
+        hero_subtitle.setObjectName("heroSubtitle")
+        hero_subtitle.setWordWrap(True)
+        hero_text.addWidget(hero_subtitle)
+        hero_text.addStretch(1)
+        page.addWidget(hero)
+        page.addSpacing(4)
+        return page
+
+    @staticmethod
+    def _page_caption(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("transcriptCaption")
+        return label
+
+    @staticmethod
+    def _page_hint(text: str = "") -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("historyTime")
+        label.setWordWrap(True)
+        return label
+
+    def _page_button(self, text: str, primary: bool = False) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("secondaryButton" if primary else "ghostButton")
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFixedHeight(32)
+        return button
+
+    def _key_combo(self, current: str) -> QComboBox:
+        combo = self._new_settings_combo()
+        combo.addItem("Off", "")
+        for key in hotkey_settings.AVAILABLE_HOTKEYS:
+            if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
+                combo.addItem(key.upper(), key)
+        combo.setCurrentIndex(max(0, combo.findData(current)))
+        return combo
+
+    def _keys_in_use(self, leave_out: str) -> set[str]:
+        """Every hold or tap key VoxScribe listens for, except `leave_out`."""
+        keys = {
+            "main": self._hotkey,
+            "second": hotkey_settings.get_second_hotkey(),
+            "inbox": hotkey_settings.get_inbox_hotkey(),
+            "ask": hotkey_settings.get_ask_hotkey(),
+            "translate": hotkey_settings.get_translate_hotkey(),
+            "hands_free": hotkey_settings.get_hands_free_hotkey(),
+            "redo": hotkey_settings.get_redo_hotkey(),
+        }
+        return {key for name, key in keys.items() if key and name != leave_out}
+
+    def _set_feature_key(
+        self, combo: QComboBox, name: str, label: str, getter, setter  # noqa: ANN001
+    ) -> None:
+        key = combo.currentData() or ""
+        if key and key in self._keys_in_use(name):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(getter())))
+            combo.blockSignals(False)
+            self._set_status(f"{key.upper()} is already used by another key", "error")
+            return
+        if key == getter():
+            return
+        setter(key)
+        self._register_global_hotkey()
+        if key:
+            firstrun.feature(f"{name}_key")
+        self._set_status(f"{label} set to {key.upper()}" if key else f"{label} off", "ready")
+
+    def _rules_box(self, feature: str, placeholder: str) -> QVBoxLayout:
+        """Your own rules for one feature, added to its built-in instructions."""
+        box = QVBoxLayout()
+        box.setSpacing(6)
+        edit = QPlainTextEdit()
+        edit.setPlaceholderText(placeholder)
+        edit.setPlainText(assistant.get_instructions(feature))
+        edit.setFixedHeight(96)
+        box.addWidget(edit)
+        row = QHBoxLayout()
+        note = self._page_hint(
+            "Added after VoxScribe's own rules, which still apply: numbers are always "
+            f"checked before anything is typed. Up to {assistant.MAX_INSTRUCTIONS_CHARS} "
+            "characters."
+        )
+        row.addWidget(note, stretch=1)
+        save = self._page_button("Save rules", primary=True)
+        clear = self._page_button("Clear")
+        row.addWidget(clear)
+        row.addWidget(save)
+        box.addLayout(row)
+
+        def _save() -> None:
+            assistant.set_instructions(feature, edit.toPlainText())
+            edit.setPlainText(assistant.get_instructions(feature))
+            firstrun.feature(f"{feature}_rules")
+            self._set_status("Your rules are saved", "ready")
+
+        def _clear() -> None:
+            edit.clear()
+            assistant.set_instructions(feature, "")
+            self._set_status("Your rules are cleared", "ready")
+
+        save.clicked.connect(_save)
+        clear.clicked.connect(_clear)
+        return box
+
+    def _model_download_row(self, model_id_of) -> tuple[QHBoxLayout, object]:  # noqa: ANN001
+        """Status, Change folder and Download/Remove for the model that
+        `model_id_of()` names. Returns the row and its refresh function."""
+        row = QHBoxLayout()
+        status = self._page_hint()
+        row.addWidget(status, stretch=1)
+        folder_button = self._page_button("Change folder...", primary=True)
+        action_button = self._page_button("Download", primary=True)
+        row.addWidget(folder_button)
+        row.addWidget(action_button)
+
+        def _refresh() -> None:
+            model_id = model_id_of()
+            model = assistant.MODELS[model_id]
+            where = assistant.get_folder()
+            if assistant.model_ready(model_id) and assistant.is_ready_runtime():
+                status.setText(f"{model.label}: downloaded, in {where}")
+                action_button.setText("Remove")
+            else:
+                missing = assistant.download_bytes(model_id) / 1e9
+                status.setText(f"{model.label}: not downloaded ({missing:.1f} GB), goes to {where}")
+                action_button.setText("Download")
+            self._refresh_assistant_page()
+            self._refresh_translate_page()
+
+        def _act() -> None:
+            model_id = model_id_of()
+            model = assistant.MODELS[model_id]
+            if assistant.model_ready(model_id) and assistant.is_ready_runtime():
+                answer = QMessageBox.question(
+                    self,
+                    "Remove the model?",
+                    f"Delete {model.label} from this PC? You can download it again.",
+                )
+                if answer == QMessageBox.Yes:
+                    self._assistant.stop()
+                    assistant.remove(model_id)
+                    _refresh()
+                return
+            self._run_download(
+                f"Download {model.label}?",
+                f"This downloads {model.label} (about "
+                f"{assistant.download_bytes(model_id) / 1e9:.1f} GB) from Hugging Face, and the "
+                f"llama.cpp runtime from GitHub, into {assistant.get_folder()}. Nothing about "
+                "you or your text is sent. Continue?",
+                lambda progress: assistant.download(model_id, progress=progress),
+                _refresh,
+            )
+
+        def _change_folder() -> None:
+            chosen = QFileDialog.getExistingDirectory(
+                self, "Where should the assistant models go?", str(assistant.get_folder())
+            )
+            if chosen:
+                self._assistant.stop()
+                assistant.set_folder(Path(chosen))
+                _refresh()
+
+        action_button.clicked.connect(_act)
+        folder_button.clicked.connect(_change_folder)
+        return row, _refresh
+
+    def _build_assistant_page(self) -> None:
+        page = self._new_feature_page(
+            "Assistant",
+            "Rewrites what you dictated and works on any text you select. "
+            "A language model on this PC, offline.",
+        )
+        page.addWidget(self._page_caption("MODEL"))
+        combo = self._new_settings_combo()
+        for model_id, model in assistant.MODELS.items():
+            combo.addItem(f"{model.label} ({model.size / 1e9:.1f} GB)", model_id)
+        combo.setCurrentIndex(max(0, combo.findData(assistant.get_model_id())))
+        page.addWidget(combo)
+        advice = self._page_hint(assistant.MODEL_ADVICE.get(assistant.get_model_id(), ""))
+        page.addWidget(advice)
+        row, refresh_row = self._model_download_row(assistant.get_model_id)
+        page.addLayout(row)
+
+        def _pick() -> None:
+            self._assistant.stop()
+            assistant.set_model_id(combo.currentData())
+            advice.setText(assistant.MODEL_ADVICE.get(assistant.get_model_id(), ""))
+            refresh_row()
+
+        combo.currentIndexChanged.connect(lambda _i: _pick())
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("SAY IT AFTER A DICTATION"))
+        page.addWidget(
+            self._page_hint(
+                'Right after a dictation, say "make it formal", "make it friendly", "make '
+                'it shorter", "bullet points" or "fix the grammar", and VoxScribe rewrites '
+                "what it just typed. It checks that every number you said is still there "
+                "before typing. Pro, with 3 free tries."
+            )
+        )
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("ASK KEY (PRO)"))
+        ask_combo = self._key_combo(hotkey_settings.get_ask_hotkey())
+        ask_combo.currentIndexChanged.connect(
+            lambda _i: self._set_feature_key(
+                ask_combo,
+                "ask",
+                "Ask key",
+                hotkey_settings.get_ask_hotkey,
+                hotkey_settings.set_ask_hotkey,
+            )
+        )
+        page.addWidget(ask_combo)
+        page.addWidget(
+            self._page_hint(
+                "Select text in any app, hold this key and say what to do: \"make this "
+                "shorter\", \"reply saying Thursday works\". The result replaces the "
+                "selection. With nothing selected, ask your past self: \"what did I tell "
+                "John about the budget last week?\" is answered from your Library, with the "
+                "notes it came from. Pro, with "
+                f"{hotkey_settings.FREE_FEATURE_TRIALS} free tries of each."
+            )
+        )
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("YOUR RULES"))
+        page.addLayout(
+            self._rules_box(
+                "assistant",
+                "For example: Write in British English. Keep emails under five sentences. "
+                "Never use exclamation marks.",
+            )
+        )
+        page.addStretch(1)
+        self._assistant_page_ask = ask_combo
+        refresh_row()
+
+    def _refresh_assistant_page(self) -> None:
+        combo = getattr(self, "_assistant_page_ask", None)
+        if combo is None:
+            return
+        combo.blockSignals(True)
+        combo.setCurrentIndex(max(0, combo.findData(hotkey_settings.get_ask_hotkey())))
+        combo.blockSignals(False)
+
+    def _build_translate_page(self) -> None:
+        page = self._new_feature_page(
+            "Translate",
+            "Speak one language, type another. Translated on this PC, offline.",
+        )
+        page.addWidget(self._page_caption("TRANSLATE KEY (PRO)"))
+        key_combo = self._key_combo(hotkey_settings.get_translate_hotkey())
+        key_combo.currentIndexChanged.connect(
+            lambda _i: self._set_feature_key(
+                key_combo,
+                "translate",
+                "Translate key",
+                hotkey_settings.get_translate_hotkey,
+                hotkey_settings.set_translate_hotkey,
+            )
+        )
+        page.addWidget(key_combo)
+        page.addWidget(
+            self._page_hint(
+                "Hold this key and speak; VoxScribe types the translation. Your normal "
+                "dictation key still types what you said. Pro, with "
+                f"{hotkey_settings.FREE_FEATURE_TRIALS} free tries."
+            )
+        )
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("LANGUAGES"))
+        languages = QHBoxLayout()
+        source_combo = self._new_settings_combo()
+        source_combo.addItem("I speak: my dictation language", "")
+        for code, name in hotkey_settings.AVAILABLE_LANGUAGES:
+            if code:
+                source_combo.addItem(f"I speak: {name}", code)
+        target_combo = self._new_settings_combo()
+        for code, name in translate.TARGET_LANGUAGES:
+            target_combo.addItem(f"Type it in: {name}", code)
+        languages.addWidget(source_combo, stretch=1)
+        languages.addWidget(target_combo, stretch=1)
+        page.addLayout(languages)
+
+        def _pick_source() -> None:
+            hotkey_settings.set_translate_source(source_combo.currentData() or None)
+            self._set_status("Translate key language saved", "ready")
+
+        def _pick_target() -> None:
+            hotkey_settings.set_translate_target(target_combo.currentData())
+            name = translate.language_name(target_combo.currentData())
+            self._set_status(f"The Translate key now types {name}", "ready")
+
+        source_combo.currentIndexChanged.connect(lambda _i: _pick_source())
+        target_combo.currentIndexChanged.connect(lambda _i: _pick_target())
+        page.addWidget(
+            self._page_hint(
+                "A different language per app, for example English in Outlook and Spanish "
+                "in WhatsApp: add translate_to=en to that app's profile."
+            )
+        )
+        profiles_button = self._page_button("Edit app profiles in Settings", primary=True)
+        profiles_button.clicked.connect(self._open_pro_settings)
+        profiles_row = QHBoxLayout()
+        profiles_row.addWidget(profiles_button)
+        profiles_row.addStretch(1)
+        page.addLayout(profiles_row)
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("HEARING YOU"))
+        hearing_combo = self._new_settings_combo()
+        hearing_combo.addItem(
+            "One model: the best for your language (Arabic: Cohere, for dialects)",
+            translate.HEARING_COHERE,
+        )
+        hearing_combo.addItem(
+            "One model, fastest (Arabic: Moonshine, under 1 s)", translate.HEARING_MOONSHINE
+        )
+        hearing_combo.addItem(
+            "Two models: the translator compares them, fixes the most mishearings",
+            translate.HEARING_BOTH,
+        )
+        page.addWidget(hearing_combo)
+        page.addWidget(
+            self._page_hint(
+                "How your speech is written down before it is translated, in any "
+                "language. Two models take a little longer. A number they heard "
+                "differently is flagged so you can check it. Normal dictation is not "
+                "affected."
+            )
+        )
+
+        def _pick_hearing() -> None:
+            hotkey_settings.set_translate_hearing(hearing_combo.currentData())
+            self._set_status("Saved: how the Translate key hears you", "ready")
+
+        hearing_combo.currentIndexChanged.connect(lambda _i: _pick_hearing())
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("MODEL"))
+        model_combo = self._new_settings_combo()
+        model_combo.addItem(
+            "Automatic: Gemma 4 E4B when downloaded, else the Assistant's model",
+            assistant.TRANSLATE_AUTO,
+        )
+        for model_id, model in assistant.MODELS.items():
+            model_combo.addItem(f"{model.label} ({model.size / 1e9:.1f} GB)", model_id)
+        page.addWidget(model_combo)
+        page.addWidget(
+            self._page_hint(
+                "Gemma 4 E4B is the one tested for this: it kept names and technical words "
+                "and did not make things up. About 4 seconds a sentence without a graphics "
+                "card."
+            )
+        )
+        row, refresh_row = self._model_download_row(assistant.translate_model_id)
+        page.addLayout(row)
+
+        def _pick_model() -> None:
+            assistant.set_translate_model_choice(model_combo.currentData())
+            refresh_row()
+
+        model_combo.currentIndexChanged.connect(lambda _i: _pick_model())
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("YOUR RULES"))
+        page.addLayout(
+            self._rules_box(
+                "translate",
+                "For example: Use formal language. Use British spelling. Keep "
+                "medical terms in English.",
+            )
+        )
+
+        page.addSpacing(8)
+        page.addWidget(self._page_caption("LAST TRANSLATION"))
+        last = QLabel("")
+        last.setObjectName("historyText")
+        last.setWordWrap(True)
+        last.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        page.addWidget(last)
+        page.addStretch(1)
+
+        self._translate_page_widgets = {
+            "key": key_combo,
+            "source": source_combo,
+            "target": target_combo,
+            "hearing": hearing_combo,
+            "model": model_combo,
+            "last": last,
+        }
+        self._translate_page_refresh_row = refresh_row
+        refresh_row()
+
+    def _refresh_translate_page(self) -> None:
+        widgets = getattr(self, "_translate_page_widgets", None)
+        if widgets is None:
+            return
+        values = {
+            "key": hotkey_settings.get_translate_hotkey(),
+            "source": hotkey_settings.get_translate_source() or "",
+            "target": hotkey_settings.get_translate_target(),
+            "hearing": hotkey_settings.get_translate_hearing(),
+            "model": assistant.get_translate_model_choice(),
+        }
+        for name, value in values.items():
+            combo = widgets[name]
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.blockSignals(False)
+        last = getattr(self, "_last_translation", None)
+        widgets["last"].setText(
+            f"You said: {last['original']}\n\nTyped: {last['translated']}"
+            + (f"\n\n{last['check']}" if last.get("check") else "")
+            if last
+            else "Nothing translated yet. The last translation shows here, next to what "
+            "you said, so you can check it."
+        )
+
+    def _open_pro_settings(self) -> None:
+        self._settings_open_section = 4  # Pro, where the app profiles are
+        self._open_settings_dialog()
+
     def _apply_voice_field(self, field_id: str) -> None:
         field = voice_profile.apply_field(field_id)
         firstrun.feature("voice_profile")
@@ -8145,6 +8645,12 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 -- the space is a nicety, never block start-up
             self._join_hook = None
 
+    def _remember_caret(self) -> None:
+        try:
+            self._last_caret = caret_spot()
+        except Exception:  # noqa: BLE001 -- the space is a nicety
+            self._last_caret = None
+
     def _joining_space(self, target_hwnd: int | None, text: str) -> str:
         """" " when this dictation goes right after the last one, in the same
         box, so the two don't run together ("Thanks a lot.Make it")."""
@@ -8154,6 +8660,10 @@ class MainWindow(QMainWindow):
             or target_hwnd != self._last_typed_hwnd
             or time.monotonic() - self._last_typed_at > self._JOIN_WINDOW_SEC
         ):
+            return ""
+        now = caret_spot()
+        if self._last_caret is not None and now is not None and now != self._last_caret:
+            # The caret was clicked somewhere else (a new line, another spot).
             return ""
         return joining_space(self._last_typed_text, text)
 
@@ -8241,6 +8751,10 @@ class MainWindow(QMainWindow):
                     if self._hands_free is not None and not send_after:
                         self._hf_block.add(lead, text, target_hwnd, hf_continues)
                     self._caret_moved = False
+                    self._last_caret = None
+                    # A moment for the app to take the last keys, then note
+                    # where its caret ended up.
+                    threading.Timer(0.4, self._remember_caret).start()
                     if not send_after:
                         self._hotkey_bridge.typed_into.emit(text, target_hwnd)
                     if send_after:
@@ -8399,7 +8913,7 @@ class MainWindow(QMainWindow):
             self._indicator.flash_error("Rewrite assistant is Pro")
             return
         if not assistant.is_ready():
-            self._set_status("Download the rewrite assistant in Settings > Speech first", "error")
+            self._set_status("Download the assistant on the Assistant page first", "error")
             self._indicator.flash_error("Assistant not downloaded")
             return
         self._assistant_busy = True
@@ -8471,7 +8985,7 @@ class MainWindow(QMainWindow):
             self._indicator.flash_error("The Ask key is Pro")
             return
         if not assistant.is_ready():
-            self._set_status("Download the rewrite assistant in Settings > Speech first", "error")
+            self._set_status("Download the assistant on the Assistant page first", "error")
             self._indicator.flash_error("Assistant not downloaded")
             return
         if self._assistant_busy:
@@ -8591,6 +9105,186 @@ class MainWindow(QMainWindow):
         threading.Thread(target=_type, daemon=True).start()
         self._set_status(f"Done. {note}".strip(), "ready")
         self._indicator.flash_success("Done")
+
+    # -- The Translate key (core/translate.py) -------------------------------
+
+    def _translate_target(self) -> str:
+        """The focused app's profile `translate_to`, else Settings."""
+        target = getattr(self, "_recording_profile", {}).get("translate_to")
+        return target if target in translate.LANGUAGE_NAMES else (
+            hotkey_settings.get_translate_target()
+        )
+
+    def _translate_router(self) -> engines.SpeechRouter | None:
+        """A SpeechRouter over the loaded Whisper, so the Translate key can use
+        the extra models even when the speech engine is set to Whisper."""
+        if isinstance(self.transcriber, engines.SpeechRouter):
+            return self.transcriber
+        if self.transcriber is None:
+            return None
+        router = getattr(self, "_translate_router_cache", None)
+        if router is None or router.whisper is not self.transcriber:
+            router = engines.SpeechRouter(self.transcriber, engines.SPEECH_ENGINE_WHISPER)
+            self._translate_router_cache = router
+        return router
+
+    def _translate_hearing_plan(self, language: str | None) -> tuple[tuple[str, ...], str | None]:
+        """The hearing picked on the Translate page. Outside Arabic: the best
+        downloaded model for the language, whatever speech model is chosen for
+        dictation (a Whisper user still gets Nemotron for Hindi), and with
+        "both" a second model to compare."""
+        ready = engines.ready_models(language) if language and language != "ar" else ()
+        return translate.hearing_plan(hotkey_settings.get_translate_hearing(), language, ready)
+
+    def _translate_hearing_transcriber(self, language: str | None, audio: np.ndarray):  # noqa: ANN202
+        """What hears a Translate key dictation: the model picked on the
+        Translate page for Arabic (core/translate.py hearing_plan). For "both",
+        the audio is kept for the second model, heard while translating."""
+        prefer, second = self._translate_hearing_plan(language)
+        router = self._translate_router() if prefer else None
+        if router is None:
+            return self.transcriber
+        if second is not None:
+            self._translate_second_hearing = (router, second, audio, language)
+        return engines.PreferringRouter(router, prefer)
+
+    def _on_translate_spoken(self, text: str) -> None:
+        """What was said while holding the Translate key: formatted like a
+        dictation, translated by the local assistant, then typed. Pro, with a
+        few free tries."""
+        # The audio kept for a second hearing is dropped whatever happens next.
+        second, self._translate_second_hearing = self._translate_second_hearing, None
+        text = (text or "").strip()
+        if not text:
+            self._deliver_text("")
+            return
+        is_pro = hotkey_license.is_pro()
+        if not is_pro and hotkey_settings.get_feature_trials_left("translate") <= 0:
+            self.record_button.setEnabled(True)
+            self._set_import_enabled(True)
+            self._set_status("The Translate key is a Pro feature", "error")
+            self._indicator.flash_error("The Translate key is Pro")
+            return
+        if not assistant.translate_ready():
+            self.record_button.setEnabled(True)
+            self._set_import_enabled(True)
+            self._set_status("Download the assistant on the Assistant page first", "error")
+            self._indicator.flash_error("Assistant not downloaded")
+            return
+        if self._assistant_busy:
+            self.record_button.setEnabled(True)
+            self._set_import_enabled(True)
+            self._set_status("Still working on the last one", "ready")
+            return
+        # No spoken commands here: "make it formal" in Arabic is something to
+        # translate, not an instruction.
+        source_text = self._finish_formatting(text, is_pro, False, None)
+        # The key's own language override is cleared once transcription starts,
+        # so it is read again here.
+        source = hotkey_settings.get_translate_source()
+        if source is None:
+            profile = getattr(self, "_recording_profile", {})
+            source = profile.get("language") if "language" in profile else (
+                hotkey_settings.get_language()
+            )
+        target = self._translate_target()
+        firstrun.feature("translate")
+        if translate.same_language(source, target):
+            # Spoken in the language it should be typed in: nothing to translate.
+            self._deliver_text(source_text)
+            return
+        packs = getattr(self, "_recording_profile", {}).get("packs")
+        keep = translate.terms_to_keep(source_text, hotkey_settings.correction_terms(packs))
+        self._assistant_busy = True
+        self._translate_trial = not is_pro
+        # Try harder would redo the speech, not the translation.
+        self._last_audio = None
+        name = translate.language_name(target)
+        self._set_status(f"Translating to {name}...", "transcribing")
+        self._indicator.show_status(f"Translating to {name}...")
+        bridge = self._hotkey_bridge
+        worker = self._assistant
+
+        def _run() -> None:
+            alternate = None
+            try:
+                if second is not None:
+                    # "Both": the other model's hearing of the same audio, so the
+                    # translator can fix a word one of them misheard.
+                    router, model_id, audio, language = second
+                    alternate = router.transcribe_with(model_id, audio, language)
+                result = worker.translate(source_text, target, source, keep, alternate)
+                disputed = translate.disputed_numbers(source_text, alternate)
+                bridge.translate_done.emit(
+                    (source_text, result, source, target, disputed), None
+                )
+            except assistant.AssistantError as exc:
+                bridge.translate_done.emit((source_text, None, source, target, []), str(exc))
+            except Exception:  # noqa: BLE001 -- never let a model problem crash dictation
+                failed = "Translation failed"
+                bridge.translate_done.emit((source_text, None, source, target, []), failed)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_translate_done(self, result, error) -> None:  # noqa: ANN001
+        self._assistant_busy = False
+        original, translated, source, target, disputed = result
+        if error or not translated:
+            self._translate_trial = False
+            self.record_button.setEnabled(True)
+            self._set_import_enabled(True)
+            self._indicator.hide_indicator()
+            # What was said stays visible, so it is not lost.
+            self.transcript_area.append(f"[Not translated] {original}")
+            self._set_status(error or "Translation failed", "error")
+            self._indicator.flash_error(error or "Translation failed")
+            return
+        note = ""
+        if self._translate_trial:
+            self._translate_trial = False
+            left = hotkey_settings.use_feature_trial("translate")
+            note = (
+                f" {left} free tr{'ies' if left != 1 else 'y'} left; the Translate key is Pro."
+                if left
+                else " Last free try used; the Translate key is Pro."
+            )
+        # The two hearings disagreed on a number: the translation used one of
+        # them, so the user checks it (2026-11-30 test: both picked 120 for 125).
+        check = (
+            f" Check the number: the two hearings disagreed ({' or '.join(disputed)})."
+            if disputed
+            else ""
+        )
+        self._last_translation = {
+            "original": original,
+            "translated": translated,
+            "check": check.strip(),
+        }
+        self._refresh_translate_page()
+        self.transcript_area.append(
+            f"[You said, {translate.language_name(source)}] {original}"
+            if source
+            else f"[You said] {original}"
+        )
+        self._deliver_text(translated)
+        if self.tray_icon is not None and translated:
+            self._show_balloon(
+                f"Translated to {translate.language_name(target)}"
+                + (": check the number" if disputed else ""),
+                (f"{check.strip()}\n" if disputed else "")
+                + f"You said: {original[:200]}{'...' if len(original) > 200 else ''}"
+                "\nClick to copy what you said.",
+                QSystemTrayIcon.MessageIcon.Warning
+                if disputed
+                else QSystemTrayIcon.MessageIcon.Information,
+                8000 if disputed else 6000,
+                lambda: QApplication.clipboard().setText(original),
+            )
+        if note or check:
+            self._set_status(
+                f"Translated to {translate.language_name(target)} and typed.{check}{note}",
+                "error" if check else "ready",
+            )
 
     # -- Form fill (core/form_fill.py, core/form_fields.py) -----------------
 
@@ -9019,7 +9713,7 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is pro_button:
             firstrun.step("pro_buy_clicked", code="link_import")
-            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom")
+            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802, ANN001
         if event.mimeData().hasUrls():
@@ -9131,7 +9825,7 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is pro_button:
             firstrun.step("pro_buy_clicked", code="batch")
-            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom")
+            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
         elif box.clickedButton() is first_button:
             self._begin_import(files[:1])
 

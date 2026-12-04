@@ -16,7 +16,11 @@ Two things use the enabled packs together with the custom vocabulary:
   split in two ("met formin" -> "metformin") and, for the rare words a pack marks
   as safe for it (drug names), repairs a misspelling or a same-sounding spelling
   ("lisinipril", "lezenobril" -> "lisinopril"). Ordinary words are never repaired
-  this way, since "expression" is one slip from "depression".
+  this way, since "expression" is one slip from "depression", and neither is any
+  everyday word (core/data/common_words.txt): "inclusion" was once turned into
+  "inclisiran". Two everyday words are never joined into a listed term either
+  ("take away the right" stays, not "takeaway"); benchmark/false_flips.py counts
+  these false flips.
 
 A pack file may hold the line "# fuzzy: on" before such rare terms and
 "# fuzzy: off" after them. Without those lines a term only gets its casing fixed.
@@ -67,6 +71,9 @@ _GAP_RATIO = 0.88
 _SWAP_COST = 0.5
 _SOUND_DISTANCE = 1.6
 _MARGIN = 0.3
+
+COMMON_WORDS_PATH = Path(__file__).parent / "data" / "common_words.txt"
+_COMMON_ENDINGS = ("s", "es", "ed", "ing")
 
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*")
 
@@ -323,6 +330,8 @@ class _Index:
         self.fuzzy: dict[str, str] = {}
         self.max_words = 1
         self.acronyms: dict[str, str] = {}
+        # "follow up" for "follow-up": joins words, so it gets the everyday-word guard.
+        self.hyphen_phrase: set[str] = set()
         for term in terms:
             words = term.split(" ")
             if len(words) == 1:
@@ -332,6 +341,7 @@ class _Index:
                 if "-" in term:
                     # "X ray" and "xray" for "X-ray": a model drops the hyphen.
                     self.phrase.setdefault(term.lower().replace("-", " "), term)
+                    self.hyphen_phrase.add(term.lower().replace("-", " "))
                     self.max_words = max(self.max_words, term.count("-") + 1)
             elif len(words) <= _MAX_PHRASE_WORDS:
                 self.phrase.setdefault(term.lower(), term)
@@ -345,6 +355,9 @@ class _Index:
         lower = token.lower()
         if not token.isalpha() or len(lower) < _MIN_FUZZY or lower in self.single:
             return None
+        if _is_common(lower):
+            # A real word said right ("inclusion"), not a misheard drug name.
+            return None
         scored = []
         for candidate_lower, candidate in self.fuzzy.items():
             score = _closeness(lower, candidate_lower)
@@ -357,6 +370,25 @@ class _Index:
         if len(scored) > 1 and scored[1][0] - scored[0][0] < _MARGIN:
             return None
         return scored[0][1]
+
+
+@lru_cache(maxsize=1)
+def _common_words() -> frozenset[str]:
+    """The everyday words; empty when the file is missing (the guards then do nothing)."""
+    try:
+        lines = COMMON_WORDS_PATH.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return frozenset()
+    words = (line.strip().lower() for line in lines if not line.startswith("#"))
+    return frozenset(w for w in words if w)
+
+
+def _is_common(lower: str) -> bool:
+    """`lower` or a plain form of it ("inclusions", "segregated") is an everyday word."""
+    common = _common_words()
+    if lower in common:
+        return True
+    return any(lower.endswith(e) and lower[: -len(e)] in common for e in _COMMON_ENDINGS)
 
 
 @lru_cache(maxsize=4)
@@ -396,11 +428,17 @@ def correct_text(text: str, terms: list[str], fuzzy_terms: list[str] | None = No
             lower_words = [m.group(0).lower() for m in window]
             canonical = None
             if size >= 2:
-                canonical = index.phrase.get(" ".join(lower_words))
+                spaced = " ".join(lower_words)
+                # Two everyday words stay as said: "take away the right", "where as". A single
+                # letter is not one ("x ray" still becomes "X-ray").
+                everyday = all(len(w) > 1 and _is_common(w) for w in lower_words)
+                canonical = index.phrase.get(spaced)
+                if canonical is not None and everyday and spaced in index.hyphen_phrase:
+                    canonical = None
                 if canonical is None and all(len(w) == 1 for w in lower_words):
                     # Letters spelled out ("C A C") for a listed acronym.
                     canonical = index.acronyms.get("".join(lower_words))
-                if canonical is None and size <= 3:
+                if canonical is None and size <= 3 and not everyday:
                     joined = "".join(lower_words)
                     if len(joined) >= _MIN_JOINED:
                         canonical = index.single.get(joined)

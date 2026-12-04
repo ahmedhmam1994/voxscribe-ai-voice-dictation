@@ -45,9 +45,14 @@ def main() -> int:
     # a double-click) doesn't send two pings for what's really one launch.
     telemetry.send_app_launched()
 
-    window = MainWindow()  # noqa: F841 -- kept alive by the reference here
-    # Start hidden to the tray -- no window pops up on launch. Use the tray
-    # icon's "Show Window" entry, or F9 anywhere, to interact with it.
+    window = MainWindow()
+    # Windows' sign-in start stays in the tray; a start by hand opens the
+    # window so settings are in reach (a buyer asked, 2026-12-02). Either way
+    # the start-up banner (app/splash.py) says it is loading, then ready.
+    hotkey_settings.refresh_auto_start()
+    started_at_sign_in = hotkey_settings.AUTOSTART_ARG in sys.argv[1:]
+    if not started_at_sign_in and hotkey_settings.get_open_window_on_start():
+        window._show_and_raise()
     result = app.exec()
     guard.detach()
     return result

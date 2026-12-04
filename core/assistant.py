@@ -187,8 +187,66 @@ def model_ready(model_id: str | None = None) -> bool:
     return path.is_file() and path.stat().st_size == model.size
 
 
+def is_ready_runtime() -> bool:
+    """The llama.cpp runtime is downloaded (for the GPU or the processor)."""
+    return runtime_ready(BACKEND_VULKAN) or runtime_ready(BACKEND_CPU)
+
+
 def is_ready() -> bool:
-    return model_ready() and (runtime_ready(BACKEND_VULKAN) or runtime_ready(BACKEND_CPU))
+    return model_ready() and is_ready_runtime()
+
+
+TRANSLATE_MODEL = "gemma-4-e4b"
+TRANSLATE_AUTO = "auto"
+
+
+def get_translate_model_choice() -> str:
+    """What the Translate page shows: "auto" or a model id."""
+    value = _settings().value("translate_model", TRANSLATE_AUTO, type=str)
+    return value if value in MODELS else TRANSLATE_AUTO
+
+
+def set_translate_model_choice(choice: str) -> None:
+    _settings().setValue("translate_model", choice if choice in MODELS else TRANSLATE_AUTO)
+
+
+def translate_model_id() -> str:
+    """The model the Translate key uses: the one picked on the Translate page;
+    on Automatic, Gemma 4 E4B when it is downloaded (it kept technical words
+    better than Qwen 9B and invented nothing, 2026-11-28), else the assistant model."""
+    choice = get_translate_model_choice()
+    if choice != TRANSLATE_AUTO:
+        return choice
+    return TRANSLATE_MODEL if model_ready(TRANSLATE_MODEL) else get_model_id()
+
+
+# Your own rules, added to the built-in instructions of each feature
+# (the Assistant and Translate pages).
+MAX_INSTRUCTIONS_CHARS = 1000
+
+
+def get_instructions(feature: str) -> str:
+    """The user's extra rules for "assistant" or "translate", or ""."""
+    return str(_settings().value(f"{feature}_instructions", "", type=str) or "").strip()
+
+
+def set_instructions(feature: str, text: str) -> None:
+    _settings().setValue(f"{feature}_instructions", text.strip()[:MAX_INSTRUCTIONS_CHARS])
+
+
+def with_user_rules(system: str, rules: str) -> str:
+    """`system` with the user's own rules after it. The built-in rules come
+    first and the checks still run, so a rule cannot make a lost number pass."""
+    rules = rules.strip()[:MAX_INSTRUCTIONS_CHARS]
+    if not rules:
+        return system
+    return f"{system}\nAlso follow these rules from the user:\n{rules}"
+
+
+def translate_ready() -> bool:
+    return model_ready(translate_model_id()) and (
+        runtime_ready(BACKEND_VULKAN) or runtime_ready(BACKEND_CPU)
+    )
 
 
 def download_bytes(model_id: str | None = None) -> int:
@@ -322,10 +380,10 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_messages(text: str, command_id: str) -> list[dict[str, str]]:
+def build_messages(text: str, command_id: str, rules: str = "") -> list[dict[str, str]]:
     instruction = COMMANDS[command_id].instruction
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": with_user_rules(SYSTEM_PROMPT, rules)},
         {"role": "user", "content": f"Instruction: {instruction}\n\nText:\n{text}"},
     ]
 
@@ -417,10 +475,12 @@ _WRITES_NEW_RE = re.compile(
 MAX_SELECTION_CHARS = 6000
 
 
-def build_edit_messages(text: str, instruction: str) -> list[dict[str, str]]:
+def build_edit_messages(
+    text: str, instruction: str, rules: str = ""
+) -> list[dict[str, str]]:
     user = f"Instruction: {instruction.strip()}\n\nSelected text:\n{text}"
     return [
-        {"role": "system", "content": EDIT_SYSTEM_PROMPT},
+        {"role": "system", "content": with_user_rules(EDIT_SYSTEM_PROMPT, rules)},
         {"role": "user", "content": user},
     ]
 
@@ -610,8 +670,8 @@ class Assistant:
         self.stop()
         raise AssistantError("The assistant took too long to start")
 
-    def _ensure_started(self) -> None:
-        model_id = get_model_id()
+    def _ensure_started(self, model_id: str | None = None) -> None:
+        model_id = model_id or get_model_id()
         if self.running() and self._model == model_id:
             return
         self.stop()
@@ -629,10 +689,12 @@ class Assistant:
                 error = exc
         raise error or AssistantError("The assistant could not start")
 
-    def _complete(self, messages: list[dict[str, str]], max_tokens: int) -> str:
+    def _complete(
+        self, messages: list[dict[str, str]], max_tokens: int, model_id: str | None = None
+    ) -> str:
         """The model's raw reply to `messages`. Raises AssistantError."""
         with self._lock:
-            self._ensure_started()
+            self._ensure_started(model_id)
             try:
                 reply = self._call(
                     "/v1/chat/completions",
@@ -654,21 +716,26 @@ class Assistant:
         except (KeyError, IndexError, TypeError) as exc:
             raise AssistantError("The assistant gave no answer") from exc
 
-    def warm_up(self, messages: list[dict[str, str]] | None = None) -> None:
+    def warm_up(
+        self, messages: list[dict[str, str]] | None = None, model_id: str | None = None
+    ) -> None:
         """Starts the model ahead of the first command, so a hands-free "make
         that shorter" is not kept waiting for it to load. Never raises."""
         try:
             # The first rewrite after a start is several times slower than the
             # next ones (37 s against 7 s, measured), because the long rules
             # prompt is read once and then reused. One tiny rewrite reads it now.
-            self._complete(messages or build_messages("OK.", "shorter"), 1)
+            self._complete(messages or build_messages("OK.", "shorter"), 1, model_id)
         except Exception:  # noqa: BLE001
             pass
 
     def rewrite(self, text: str, command_id: str) -> str:
         """The edited text, checked. Raises AssistantError with a message for
         the status pill when it cannot be used."""
-        reply = self._complete(build_messages(text, command_id), max(256, len(text) // 2))
+        rules = get_instructions("assistant")
+        reply = self._complete(
+            build_messages(text, command_id, rules), max(256, len(text) // 2)
+        )
         result = clean_reply(reply)
         problem = check_reply(text, result)
         if problem:
@@ -681,18 +748,65 @@ class Assistant:
         if len(text) > MAX_SELECTION_CHARS:
             raise AssistantError("The selection is too long, select less text")
         tokens = max(384, len(text) // 2 + 256)
-        result = clean_reply(self._complete(build_edit_messages(text, instruction), tokens))
+        rules = get_instructions("assistant")
+        result = clean_reply(
+            self._complete(build_edit_messages(text, instruction, rules), tokens)
+        )
         lost = missing_numbers(text, result)
         if lost and not _WRITES_NEW_RE.match(instruction.strip()):
             # Small models drop a number now and then; one more try, told which.
             keep = ", ".join(dict.fromkeys(lost))
             again = f"{instruction.strip()}. Keep these numbers exactly as written: {keep}"
-            result = clean_reply(self._complete(build_edit_messages(text, again), tokens))
+            result = clean_reply(
+                self._complete(build_edit_messages(text, again, rules), tokens)
+            )
         result = tidy_edit(text, instruction, result)
         problem = check_edit(text, instruction, result)
         if problem:
             raise AssistantError(problem)
         return result
+
+    def translate(
+        self,
+        text: str,
+        target: str,
+        source: str | None,
+        keep: list[str] | None = None,
+        alternate: str | None = None,
+    ) -> str:
+        """`text` in the language `target` (core/translate.py), checked. Uses the
+        faster model when it is downloaded: Gemma 4 E4B kept technical words
+        better than Qwen 9B and did not invent content (2026-11-28 test).
+        `alternate` is a second speech model's hearing of the same sentence;
+        numbers the two disagree on are not enforced (the caller warns)."""
+        from core import translate as tr
+
+        if len(text) > MAX_SELECTION_CHARS:
+            raise AssistantError("Too long to translate in one go")
+        model_id = translate_model_id()
+        rules = get_instructions("translate")
+        tokens = max(256, len(text) * 2)
+        disputed = tr.disputed_numbers(text, alternate)
+
+        def _ask(words: list[str] | None) -> str:
+            messages = tr.build_messages(text, target, source, words, rules, alternate)
+            return tr.clean_translation(self._complete(messages, tokens, model_id))
+
+        def _ask_digits(words: list[str] | None) -> str:
+            reply = _ask(words)
+            return tr.english_digits(reply) if target == "en" else reply
+
+        result = _ask_digits(keep)
+        lost = [n for n in tr.missing_numbers(text, result) if n not in disputed]
+        lost_terms = tr.missing_terms(result, keep or [])
+        if lost or lost_terms:
+            # Small models drop a number or translate a term now and then; one
+            # more try, told which.
+            result = _ask_digits(list(dict.fromkeys([*(keep or []), *lost])))
+        problem = tr.check_translation(text, result, disputed)
+        if problem:
+            raise AssistantError(problem)
+        return tr.keep_end_mark(text, result, target)
 
     def answer(self, messages: list[dict[str, str]]) -> str:
         """The raw answer to a question built by core/ask_library.py."""

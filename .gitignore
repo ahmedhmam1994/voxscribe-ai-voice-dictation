@@ -36,3 +36,6 @@ fulfilled/
 
 # Account recovery codes: never commit.
 github-recovery-codes.txt
+
+# Batches of Pro keys handed to resellers (valid keys, never commit)
+marketing/bitsdujour/*codes*

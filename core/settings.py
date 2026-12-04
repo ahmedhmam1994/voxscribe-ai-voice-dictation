@@ -60,9 +60,28 @@ def _launch_command() -> str:
     Python REPL at sign-in instead of the app.
     """
     if getattr(sys, "frozen", False):
-        return f'"{sys.executable}"'
+        return f'"{sys.executable}" {AUTOSTART_ARG}'
     main_py = Path(__file__).resolve().parent.parent / "main.py"
-    return f'"{sys.executable}" "{main_py}"'
+    return f'"{sys.executable}" "{main_py}" {AUTOSTART_ARG}'
+
+
+# Marks a launch by Windows at sign-in, so only a launch by hand opens the window.
+AUTOSTART_ARG = "--autostart"
+
+
+def refresh_auto_start() -> None:
+    """Rewrites the sign-in entry when it predates AUTOSTART_ARG, so an
+    older install stops opening the window at every sign-in."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTO_START_KEY_PATH) as key:
+            value, _ = winreg.QueryValueEx(key, _AUTO_START_VALUE_NAME)
+    except OSError:
+        return
+    if value != _launch_command():
+        try:
+            set_auto_start(True)
+        except OSError:
+            pass
 
 
 def get_auto_start() -> bool:
@@ -471,6 +490,7 @@ def use_batch_trial() -> int:
 FREE_FEATURE_TRIALS = 3
 TRIAL_FEATURES = (
     "link_import", "summary", "assistant", "form_fill", "ask_edit", "ask_library", "hands_free",
+    "translate",
 )  # fmt: skip
 
 
@@ -777,6 +797,56 @@ def set_ask_hotkey(key: str) -> None:
     _settings().setValue("ask_hotkey", key)
 
 
+def get_translate_hotkey() -> str:
+    """Pro: a hold-to-talk key whose dictation is translated (core/translate.py)
+    before it is typed. Empty means off, like the Ask key."""
+    value = _settings().value("translate_hotkey", "")
+    return value if value in AVAILABLE_HOTKEYS and value not in HOLD_DELAY_HOTKEYS else ""
+
+
+def set_translate_hotkey(key: str) -> None:
+    _settings().setValue("translate_hotkey", key)
+
+
+def get_translate_target() -> str:
+    """The language the Translate key types in. A profile's `translate_to`
+    overrides it for one app (core/app_profiles.py)."""
+    from core.translate import DEFAULT_TARGET, LANGUAGE_NAMES
+
+    value = _settings().value("translate_target", DEFAULT_TARGET)
+    return value if value in LANGUAGE_NAMES else DEFAULT_TARGET
+
+
+def set_translate_target(language: str) -> None:
+    _settings().setValue("translate_target", language)
+
+
+def get_translate_source() -> str | None:
+    """The language spoken while holding the Translate key. None means the
+    normal dictation language (Settings or the app's profile)."""
+    value = _settings().value("translate_source", "")
+    return value if value in _AVAILABLE_LANGUAGE_CODES and value else None
+
+
+def set_translate_source(language: str | None) -> None:
+    _settings().setValue("translate_source", "" if language is None else language)
+
+
+def get_translate_hearing() -> str:
+    """How the Translate key hears you: "cohere" (one model; for Arabic Cohere,
+    better on dialect, the default: a wrong translation costs more than 2
+    seconds), "moonshine" (one model, fastest) or "both" (two models compared,
+    any language; core/translate.py). Normal dictation is not affected."""
+    from core.translate import DEFAULT_HEARING, HEARINGS
+
+    value = _settings().value("translate_hearing", DEFAULT_HEARING)
+    return value if value in HEARINGS else DEFAULT_HEARING
+
+
+def set_translate_hearing(hearing: str) -> None:
+    _settings().setValue("translate_hearing", hearing)
+
+
 def get_hands_free_hotkey() -> str:
     """The key that starts and stops a hands-free session (Pro), or "" for none.
     A tap, not a hold: the point is not having to keep a key down."""
@@ -840,6 +910,19 @@ def get_meeting_loopback() -> bool:
 
 def set_meeting_loopback(enabled: bool) -> None:
     _settings().setValue("meeting_loopback", "true" if enabled else "false")
+
+
+def get_open_window_on_start() -> bool:
+    """Open the main window when VoxScribe is started by hand (on by default).
+    A start by Windows at sign-in stays in the tray."""
+    value = _settings().value("open_window_on_start", True)
+    if isinstance(value, str):
+        return value.lower() == "true"
+    return bool(value)
+
+
+def set_open_window_on_start(enabled: bool) -> None:
+    _settings().setValue("open_window_on_start", "true" if enabled else "false")
 
 
 def get_startup_prompt_done() -> bool:

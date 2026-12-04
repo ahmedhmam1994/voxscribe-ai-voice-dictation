@@ -29,7 +29,7 @@ without it, a valid key string can be typed into any number of machines
 with zero enforcement, since local-only verification has no way to know
 a key was already used elsewhere. It's called once, when the user clicks
 Unlock in Settings, and checks/claims the key against a small server-side
-registry (see docs/api/activate.js) keyed by a hardware id rather than
+registry (see functions/api/activate.js) keyed by a hardware id rather than
 personal information. Once a key has been accepted this way, ongoing use
 (is_pro()) goes back to the fully offline signature check -- no repeated
 network calls, no telemetry beyond this one activation request. Disclosed
@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import subprocess
 import urllib.error
 import urllib.request
@@ -50,9 +49,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from PySide6.QtCore import QSettings
 
-# Landing page's own Vercel deployment also hosts this API route (see
-# docs/api/activate.js) -- same project, no separate service to run/pay for.
-ACTIVATION_ENDPOINT = "https://getvoxscribe.vercel.app/api/activate"
+from core.system_paths import powershell_path
+
+# The site's own Cloudflare Pages project hosts this route (functions/api/activate.js).
+# Versions up to 1.9.0 call getvoxscribe.vercel.app/api/activate, which Vercel forwards here.
+ACTIVATION_ENDPOINT = "https://voxscribe.dev/api/activate"
 
 # Public half of the signing keypair -- safe to embed/commit. The matching
 # private key lives only in the untracked license_signing_key.raw.
@@ -168,14 +169,6 @@ def clear_license_key() -> None:
     _settings().remove("license_key")
 
 
-def _powershell_path() -> str:
-    """The real PowerShell in System32, not whatever "powershell" resolves to
-    first on PATH or in the current folder."""
-    root = os.environ.get("SystemRoot", r"C:\Windows")
-    path = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    return path if os.path.isfile(path) else "powershell"
-
-
 def _hardware_id() -> str:
     """A hardware-derived id (SMBIOS/BIOS system UUID), not tied to the
     Windows *installation* -- unlike a registry-generated machine GUID,
@@ -189,7 +182,7 @@ def _hardware_id() -> str:
     try:
         result = subprocess.run(
             [
-                _powershell_path(), "-NoProfile", "-NonInteractive", "-Command",
+                powershell_path(), "-NoProfile", "-NonInteractive", "-Command",
                 "(Get-CimInstance Win32_ComputerSystemProduct).UUID",
             ],
             capture_output=True,

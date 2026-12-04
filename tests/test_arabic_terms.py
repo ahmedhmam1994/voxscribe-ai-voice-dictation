@@ -29,3 +29,14 @@ def test_real_arabic_words_are_never_swapped():
 def test_text_without_arabic_is_returned_as_is():
     assert apply_arabic_terms("the meeting is at noon") == "the meeting is at noon"
     assert apply_arabic_terms("") == ""
+
+
+def test_hindi_english_words_go_back_to_english_letters():
+    from core.arabic_terms import apply_arabic_terms
+
+    text = "कल की मीटिंग के बाद रिपोर्ट ईमेल कर देना।"
+    assert apply_arabic_terms(text) == "कल की meeting के बाद report email कर देना।"
+    # Nukta or not, the same word.
+    assert apply_arabic_terms("नया डिज़ाइन और डिजाइन") == "नया design और design"
+    # Ordinary Hindi words stay.
+    assert apply_arabic_terms("मैं घर जा रहा हूँ।") == "मैं घर जा रहा हूँ।"

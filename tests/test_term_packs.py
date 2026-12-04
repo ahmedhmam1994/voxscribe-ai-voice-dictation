@@ -269,3 +269,37 @@ def test_pro_medical_repairs_a_misspelled_rare_drug():
 def test_pro_lists_leave_everyday_phrases_alone(text):
     terms = term_packs.combined_terms(PRO_IDS, [])
     assert correct_text(text, terms, term_packs.combined_fuzzy_terms(PRO_IDS)) == text
+
+
+_ALL_PRO = term_packs.with_pro(["medical", "legal", "business", "software"], True)
+_ALL_TERMS = combined_terms(_ALL_PRO, [])
+_ALL_FUZZY = term_packs.combined_fuzzy_terms(_ALL_PRO)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the inclusion criteria were met",  # was "inclisiran" (benchmark/false_flips.py)
+        "segregation of duties matters",  # was "subrogation"
+        "this law would take away the right to appeal",  # was "takeaway"
+        "we will follow up on the report",  # was "follow-up"
+        "where as before nothing changed",  # was "whereas"
+        "the region there of was occupied",  # was "thereof"
+        "please stand up for the vote",  # was "stand-up"
+    ],
+)
+def test_everyday_words_said_right_are_never_flipped(text):
+    assert correct_text(text, _ALL_TERMS, _ALL_FUZZY) == text
+
+
+@pytest.mark.parametrize(
+    ("said", "fixed"),
+    [
+        ("start lisinipril today", "start lisinopril today"),
+        ("met formin twice daily", "metformin twice daily"),
+        ("the amendment is in admissible", "the amendment is inadmissible"),
+        ("the x ray showed nothing", "the X-ray showed nothing"),
+    ],
+)
+def test_real_repairs_still_happen_with_the_everyday_guard(said, fixed):
+    assert correct_text(said, _ALL_TERMS, _ALL_FUZZY) == fixed

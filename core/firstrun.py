@@ -136,6 +136,7 @@ FEATURES = (
     "snippets", "try_harder", "file_import", "batch_import", "meeting", "dictation_mode",
     "link_import", "summary", "learned_word", "voice_profile", "assistant",
     "form_fill", "ask_key", "ask_edit", "ask_library", "hands_free",
+    "translate", "translate_key", "assistant_rules", "translate_rules",
 )
 
 

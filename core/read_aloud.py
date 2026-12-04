@@ -12,6 +12,8 @@ from __future__ import annotations
 import os
 import subprocess
 
+from core.system_paths import powershell_path
+
 MAX_CHARS = 4000
 _SCRIPT = (
     "Add-Type -AssemblyName System.Speech; "
@@ -49,7 +51,7 @@ def speak(text: str) -> bool:
     try:
         _process = subprocess.Popen(  # noqa: S603
             [
-                "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+                powershell_path(), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
                 "-Command", _SCRIPT,
             ],
             env={**os.environ, "VOXSCRIBE_SPEAK": text},
