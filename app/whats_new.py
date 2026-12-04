@@ -14,24 +14,18 @@ WHATS_NEW: dict[str, str] = {
         "speak your language, let go, and the translation is typed where your cursor "
         "is, in any of 28 languages. Set a different language per app, like English in "
         "Outlook and Spanish in WhatsApp. Translation runs on this PC. A translation "
-        "that loses a number is never typed. 3 free tries.
-"
+        "that loses a number is never typed. 3 free tries.\n"
         "- New (Pro): \"Two models\" on the Translate page hears you with two speech "
-        "models and lets the translator compare them, for fewer mishearings.
-"
+        "models and lets the translator compare them, for fewer mishearings.\n"
         "- New: the Assistant and Translate pages in the sidebar, each with its own key, "
         "model and a box for your own rules. The Ask key and the rewrite assistant moved "
-        "there from Settings.
-"
+        "there from Settings.\n"
         "- New: the Nemotron speech model, free, for Hindi, Turkish, Chinese, Korean, "
         "Vietnamese and more. In auto mode VoxScribe picks the best downloaded model "
-        "for the language you speak.
-"
+        "for the language you speak.\n"
         "- New: a small banner says when VoxScribe is loading and when it is ready. "
-        "Starting it yourself opens the window (you can turn this off in Settings).
-"
-        "- English work words spoken inside Hindi or Arabic can be typed in English letters.
-"
+        "Starting it yourself opens the window (you can turn this off in Settings).\n"
+        "- English work words spoken inside Hindi or Arabic can be typed in English letters.\n"
         "- Fixed: clicking to a new line no longer adds a stray space before the next "
         "dictation. Everyday words are no longer changed into a word-pack term."
     ),
