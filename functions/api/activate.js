@@ -126,6 +126,11 @@ export async function onRequest({ request, env }) {
     // devices activating at the same moment can't both win the same slot.
     for (const slot of slots) {
       if ((await upstash(env, ["set", slot, safeHardwareId, "NX"])) === "OK") {
+        // When the slot was claimed, so support can tell whether a buyer
+        // ever activated. Best effort: a failure here must not undo the claim.
+        try {
+          await upstash(env, ["set", `${slot}:at`, new Date().toISOString()]);
+        } catch {}
         return reply(200, { ok: true, message: "activated" });
       }
     }
