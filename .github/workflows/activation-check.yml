@@ -1,0 +1,52 @@
+# Daily check that Pro activation is reachable the way the apps call it.
+# Windows sends Python's default user agent (older builds) or "VoxScribe";
+# Android sends Dalvik. A made-up key must get the server's own
+# "That key isn't valid." reply (HTTP 400). Anything else, such as a
+# Cloudflare 403, fails the job and GitHub emails the repo owner.
+name: Activation check
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Call the activation server like the apps do
+        shell: python
+        run: |
+          import json, sys, urllib.error, urllib.request
+
+          URLS = [
+              "https://voxscribe.dev/api/activate",
+              "https://getvoxscribe.vercel.app/api/activate",
+          ]
+          AGENTS = [None, "VoxScribe", "Dalvik/2.1.0 (Linux; U; Android 14)"]
+          body = json.dumps({"key": "x", "hardware_id": "ci-probe"}).encode()
+          failed = False
+          for url in URLS:
+              for agent in AGENTS:
+                  headers = {"Content-Type": "application/json"}
+                  if agent:
+                      headers["User-Agent"] = agent
+                  req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                  try:
+                      with urllib.request.urlopen(req, timeout=20) as resp:
+                          code, text = resp.status, resp.read(200).decode(errors="replace")
+                  except urllib.error.HTTPError as exc:
+                      code, text = exc.code, exc.read(200).decode(errors="replace")
+                  except Exception as exc:
+                      code, text = 0, str(exc)
+                  ok = code == 400 and "isn't valid" in text
+                  failed |= not ok
+                  print(f"{'OK  ' if ok else 'FAIL'} {code} {url} [{agent or 'Python default'}] {text[:80]}")
+          sys.exit(1 if failed else 0)
