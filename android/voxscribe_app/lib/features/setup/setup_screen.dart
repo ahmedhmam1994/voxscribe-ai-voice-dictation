@@ -1,5 +1,7 @@
+import 'package:voxscribe_app/features/setup/domain/time_left.dart';
 import 'package:flutter/material.dart';
 import 'package:voxscribe_app/app/theme/vox_colors.dart';
+import 'package:voxscribe_app/features/dictation/dictation_controller.dart';
 import 'package:voxscribe_app/features/dictation/domain/dictation_language.dart';
 import 'package:voxscribe_app/features/dictation/widgets/language_picker.dart';
 import 'package:voxscribe_app/features/setup/domain/setup_status.dart';
@@ -8,14 +10,24 @@ import 'package:voxscribe_app/features/setup/widgets/how_it_works_demo.dart';
 import 'package:voxscribe_app/features/setup/widgets/practice_card.dart';
 import 'package:voxscribe_app/features/setup/widgets/restricted_steps.dart';
 import 'package:voxscribe_app/features/setup/widgets/step_card.dart';
+import 'package:voxscribe_app/features/setup/widgets/try_now_card.dart';
 import 'package:voxscribe_app/shared/widgets/brand_mark.dart';
 
 /// Guides the user through the permissions the floating button needs, then
 /// turns the button on.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({required this.controller, this.onSkip, super.key});
+  const SetupScreen({
+    required this.controller,
+    this.onSkip,
+    this.dictation,
+    super.key,
+  });
 
   final SetupController controller;
+
+  /// In-app dictation for the Try it now card on a new install's first run.
+  /// Null leaves the card out.
+  final DictationController? dictation;
 
   /// Shown as Skip for now under the main button, on a new install's first
   /// run, where this screen stands in for the Dictation screen.
@@ -60,7 +72,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   _Intro(status: status),
                   _ModelStep(controller: widget.controller),
                   for (final step in SetupStep.values)
-                    if (step != SetupStep.model)
+                    if (step != SetupStep.model) ...[
                       StepCard(
                         title: _title(step),
                         state: _state(status, step),
@@ -78,6 +90,16 @@ class _SetupScreenState extends State<SetupScreen> {
                             ? widget.controller.openAccessibilitySettings
                             : widget.controller.openAppInfo,
                       ),
+                      // Right under the microphone step, before the harder ones.
+                      if (step == SetupStep.microphone &&
+                          widget.controller.showTryNow)
+                        if (widget.dictation case final dictation?)
+                          TryNowCard(
+                            status: status,
+                            dictation: dictation,
+                            onHide: widget.controller.hideTryNow,
+                          ),
+                    ],
                   if (status.permissionsComplete)
                     StepCard(
                       title: 'Floating button',
@@ -262,8 +284,9 @@ class _ModelStep extends StatelessWidget {
     } else if (status.modelDownloading) {
       state = StepStatus.working;
       description =
-          '${status.modelPercent}% of ${status.modelMegabytes} MB. Do the '
-          'next steps meanwhile; VoxScribe types once this finishes.';
+          '${status.modelPercent}% of ${status.modelMegabytes} MB'
+          '${timeLeftSuffix(status.modelSecondsLeft)}. Do the next steps '
+          'meanwhile; VoxScribe types once this finishes.';
       details = ClipRRect(
         borderRadius: BorderRadius.circular(999),
         child: LinearProgressIndicator(

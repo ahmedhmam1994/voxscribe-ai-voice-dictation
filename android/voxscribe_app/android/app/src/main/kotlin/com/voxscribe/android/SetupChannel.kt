@@ -41,11 +41,14 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
                 result.success(null)
             }
             "requestMicrophone" -> {
+                asked("microphone")
                 requestMicrophone()
                 result.success(null)
             }
             "openAccessibilitySettings" -> {
                 SettingsStore.setAccessibilityAskedAt(activity, System.currentTimeMillis())
+                // Restricted: installed from a file on Android 13+, where the switch is greyed out at first.
+                asked("accessibility", mapOf("restricted" to BubblePermissions.mayBeRestricted(activity).toString()))
                 activity.startActivity(BubblePermissions.accessibilitySettingsIntent(activity))
                 result.success(null)
             }
@@ -54,6 +57,7 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
                 result.success(null)
             }
             "openOverlaySettings" -> {
+                asked("overlay")
                 activity.startActivity(BubblePermissions.overlayPermissionIntent(activity))
                 watchOverlay()
                 result.success(null)
@@ -74,12 +78,14 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
                 result.success(null)
             }
             "requestBatteryExemption" -> {
+                asked("battery")
                 requestBatteryExemption()
                 result.success(null)
             }
             "addQuickTile" -> addQuickTile(result)
             "setBubbleRunning" -> setBubbleRunning(call.argument<Boolean>("running") == true, result)
             "downloadModel" -> {
+                SettingsStore.setModelDownloadCancelled(activity, false)
                 when (SpeechEngine.neededModel(activity)) {
                     SpeechEngine.Model.GRANITE -> GraniteModel.download(activity)
                     SpeechEngine.Model.NEMOTRON -> ArabicModel.download(activity)
@@ -87,6 +93,7 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
                 result.success(null)
             }
             "cancelModel" -> {
+                SettingsStore.setModelDownloadCancelled(activity, true)
                 when (SpeechEngine.neededModel(activity)) {
                     SpeechEngine.Model.GRANITE -> GraniteModel.cancel()
                     SpeechEngine.Model.NEMOTRON -> ArabicModel.cancel()
@@ -106,6 +113,14 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
             else -> result.notImplemented()
         }
     }
+
+    /**
+     * The first tap on a setup step's button, once per install each. With the
+     * steps that end up done, it shows whether people leave before tapping or
+     * after seeing Android's own screen.
+     */
+    private fun asked(step: String, extra: Map<String, String> = emptyMap()) =
+        FirstRun.step(activity, "setup_asked", once = true, extra = extra + ("step" to step), onceKey = "setup_asked_$step")
 
     private fun status(): Map<String, Any?> {
         // The speech model the chosen language needs: downloaded, downloading, or not yet.
@@ -134,8 +149,13 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
             "modelInstalled" to model["installed"],
             "modelDownloading" to model["downloading"],
             "modelPercent" to model["percent"],
+            "modelSecondsLeft" to model["secondsLeft"],
             "modelMegabytes" to model["megabytes"],
             "modelError" to model["error"],
+            // Setup starts the download by itself only on Wi-Fi (or another unmetered
+            // network), and never again after the user cancelled it.
+            "unmetered" to isUnmetered(),
+            "modelCancelled" to SettingsStore.modelDownloadCancelled(activity),
         )
     }
 
@@ -147,6 +167,13 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
         }
         if (status["overlay"] == true) add("setup_overlay")
         if (status["bubbleRunning"] == true) add("bubble_started")
+    }
+
+    private fun isUnmetered(): Boolean {
+        val connectivity = activity.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun isBatteryUnrestricted(): Boolean {

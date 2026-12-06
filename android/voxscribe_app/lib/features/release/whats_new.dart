@@ -1,6 +1,11 @@
 /// What each version added. A version with no entry here shows no "what's
 /// new" sheet on first launch, so a quiet bug fix stays quiet.
 const whatsNewByVersion = <String, List<String>>{
+  '1.2.2': [
+    'Uses far less memory between dictations (about 80 MB instead of 900 MB on our test phone), so Android is much less likely to close the floating button. After a few quiet minutes, the first dictation takes about 2 seconds longer while the speech model loads.',
+    'Speech model downloads show the time left.',
+    'When the text cannot be typed into a box, VoxScribe says it was copied to the clipboard and saved in History, so it is never lost.',
+  ],
   '1.2.1': [
     'The floating button comes back by itself if your phone stopped it, as soon as you switch apps.',
     'If your phone closes VoxScribe, Android disconnects its typing service. VoxScribe now tells you with a notification and opens a Reconnect screen: one switch fixes it.',

@@ -94,9 +94,9 @@ class BubbleService : Service() {
         createAlertChannel()
         addBubbleToWindow()
         startAccessibilityWatch()
-        // Loading the speech model takes a few seconds: do it now, off the
-        // main thread, so it is ready by the first press.
-        Thread { SpeechEngine.isReady(this) }.start()
+        // The speech model is not loaded here: it is most of the app's memory, and a
+        // service brought back after a kill should stay small. A press loads it
+        // (see SpeechEngine.warmUp).
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -808,10 +808,17 @@ class BubbleService : Service() {
         }
         if (!inserted) {
             val service = VoxScribeAccessibilityService.instance
-            FirstRun.step(this, "insert_failed", FirstRun.insertCode(service != null, inputType))
+            val code = FirstRun.insertCode(service != null, inputType)
+            FirstRun.step(this, "insert_failed", code)
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText("VoxScribe dictation", text))
-            Toast.makeText(this, R.string.bubble_insert_failed_clipboard_fallback, Toast.LENGTH_SHORT).show()
+            // The words are never lost: HistoryStore kept them above, so say where they are.
+            val message = if (code == "no_field") {
+                R.string.bubble_insert_failed_no_field
+            } else {
+                R.string.bubble_insert_failed_clipboard_fallback
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
     }
 

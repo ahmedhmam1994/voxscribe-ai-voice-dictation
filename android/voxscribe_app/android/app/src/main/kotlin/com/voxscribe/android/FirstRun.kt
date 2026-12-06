@@ -42,6 +42,32 @@ object FirstRun {
         else -> "other"
     }
 
+    /** A range for a model download: under_1m, 1_5m, 5_15m or over_15m. */
+    fun downloadBucket(millis: Long): String = when {
+        millis < 60_000 -> "under_1m"
+        millis < 5 * 60_000 -> "1_5m"
+        millis < 15 * 60_000 -> "5_15m"
+        else -> "over_15m"
+    }
+
+    /** cancelled, storage, http, incomplete, checksum, save, network or other, from why a model download stopped. */
+    fun downloadCode(error: Throwable, cancelled: Boolean): String {
+        if (cancelled) return "cancelled"
+        val text = (error.message ?: "").lowercase()
+        return when {
+            "enospc" in text || "no space" in text -> "storage"
+            "server answered" in text -> "http"
+            "incomplete" in text -> "incomplete"
+            "checksum" in text -> "checksum"
+            "could not save" in text -> "save"
+            error is java.io.IOException -> "network"
+            else -> "other"
+        }
+    }
+
+    /** The speech model a language uses, as a fixed name: granite or nemotron. */
+    fun modelName(model: SpeechEngine.Model): String = model.name.lowercase()
+
     /** denied when the microphone permission is missing, busy when the recorder would not start. */
     fun micCode(permissionGranted: Boolean): String = if (permissionGranted) "busy" else "denied"
 

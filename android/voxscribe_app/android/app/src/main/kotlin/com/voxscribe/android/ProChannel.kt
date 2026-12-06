@@ -81,6 +81,6 @@ class ProChannel(private val context: Context) : MethodChannel.MethodCallHandler
 
     private companion object {
         const val CHANNEL_NAME = "com.voxscribe.android/pro"
-        const val PURCHASE_URL = "https://hmamster3.gumroad.com/l/tbsfom"
+        const val PURCHASE_URL = "https://hmamster3.gumroad.com/l/tbsfom?utm_source=android_app"
     }
 }

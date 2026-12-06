@@ -2,6 +2,9 @@ package com.voxscribe.android
 
 import android.content.Context
 import android.util.Log
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Turns speech into text on the phone with one of two downloaded models,
@@ -17,9 +20,14 @@ import android.util.Log
  * the model for the chosen language is downloaded, dictation says so (see
  * [notReadyMessage]) instead of typing worse text.
  *
- * Loading takes a few seconds, so BubbleService warms it up on a background
- * thread; every public call that needs the model is synchronized, so a warm-up,
- * a dictation and a file import take turns.
+ * Loading takes a few seconds, so [warmUp] starts it the moment the button is
+ * pressed, while the recording runs; every public call that needs the model is
+ * synchronized, so a warm-up, a dictation and a file import take turns.
+ *
+ * A loaded model is most of the app's memory (about 900 MB on the Xiaomi test
+ * phone, 6 Dec 2026), and Android's memory killer picks the largest background
+ * apps first. So the model is dropped after [IDLE_UNLOAD_MS] without use and
+ * loaded again on the next press.
  */
 object SpeechEngine {
     private const val TAG = "SpeechEngine"
@@ -98,15 +106,66 @@ object SpeechEngine {
     /** True when the model for the chosen language is on the phone. Cheap: checks file sizes only. */
     fun isInstalled(context: Context): Boolean = neededModel(context).isInstalled(context)
 
+    /** How long the model stays loaded after its last use. */
+    const val IDLE_UNLOAD_MS = 3 * 60_000L
+
     private var granite: GraniteEngine? = null
     private var nemotron: ArabicEngine? = null
     private var checked = false
     private var loadError: Throwable? = null
+    private var lastUse = 0L
+    @Volatile private var warming = false
+    private val idleTimer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "SpeechIdle").apply { isDaemon = true }
+    }
+    private var idleCheck: ScheduledFuture<*>? = null
+
+    /**
+     * Starts loading the model on a background thread, so it is ready, or
+     * nearly, by the time the speaker lets go. Cheap when it is already loaded.
+     */
+    fun warmUp(context: Context) {
+        val app = context.applicationContext
+        if (warming) return
+        warming = true
+        Thread {
+            try {
+                isReady(app)
+            } finally {
+                warming = false
+            }
+        }.start()
+    }
+
+    /** Marks the model as just used and moves the idle unload [IDLE_UNLOAD_MS] ahead. */
+    @Synchronized
+    private fun touch(context: Context) {
+        if (granite == null && nemotron == null) return
+        lastUse = System.currentTimeMillis()
+        idleCheck?.cancel(false)
+        val app = context.applicationContext
+        idleCheck = idleTimer.schedule({ unloadIfIdle(app) }, IDLE_UNLOAD_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** Frees the model when nothing has used it for [IDLE_UNLOAD_MS]. */
+    @Synchronized
+    internal fun unloadIfIdle(context: Context) {
+        if (granite == null && nemotron == null) return
+        if (System.currentTimeMillis() - lastUse < IDLE_UNLOAD_MS) return
+        granite?.release()
+        granite = null
+        nemotron?.release()
+        nemotron = null
+        checked = false
+        val purged = NativeMemory.release()
+        Log.i(TAG, "Speech model unloaded after ${IDLE_UNLOAD_MS / 1000}s idle, memory returned: $purged.")
+    }
 
     /** Loads the model for the chosen language if it is there. True when it is ready to transcribe. */
     @Synchronized
     fun isReady(context: Context): Boolean {
         ensureLoaded(context)
+        touch(context)
         return granite != null || nemotron != null
     }
 
@@ -144,7 +203,10 @@ object SpeechEngine {
             }
             val seconds = (System.currentTimeMillis() - started) / 1000.0
             Log.i(TAG, "${model.key} model ready in ${seconds}s.")
-            FirstRun.step(app, "model_ready", once = true, extra = mapOf("load" to FirstRun.secondsBucket(seconds)))
+            val load = FirstRun.secondsBucket(seconds)
+            FirstRun.step(app, "model_ready", once = true, extra = mapOf("load" to load))
+            // Every load after an idle unload, at most once a day: what the wait after a break costs on real phones.
+            FirstRun.step(app, "model_load", extra = mapOf("load" to load, "model" to FirstRun.modelName(model)))
         } catch (e: Throwable) {
             // A damaged file or a library problem (UnsatisfiedLinkError, out of
             // memory) lands here: report it, never crash the app.
@@ -167,6 +229,7 @@ object SpeechEngine {
         loadError = null
         checked = false
         ensureLoaded(context)
+        touch(context)
     }
 
     /**
@@ -176,6 +239,7 @@ object SpeechEngine {
     @Synchronized
     fun transcribe(context: Context, samples: FloatArray): String? {
         ensureLoaded(context)
+        touch(context)
         granite?.let { return it.transcribe(samples) }
         nemotron?.let { return it.transcribe(samples) }
         return null

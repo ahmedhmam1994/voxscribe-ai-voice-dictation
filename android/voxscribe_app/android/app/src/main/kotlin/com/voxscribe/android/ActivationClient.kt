@@ -15,7 +15,7 @@ data class ActivationResult(val ok: Boolean, val message: String)
  * Windows PCs and two phones per key. In between, Pro is checked offline.
  */
 object ActivationClient {
-    private const val ENDPOINT = "https://getvoxscribe.vercel.app/api/activate"
+    private const val ENDPOINT = "https://voxscribe.dev/api/activate"
     private const val PLATFORM = "android"
     private const val TIMEOUT_MILLIS = 8000
 

@@ -55,7 +55,11 @@ class DictationScreen extends StatelessWidget {
       builder: (context, _) {
         // A new install starts on the setup steps, not on an empty screen.
         if (setup.firstRun) {
-          return SetupScreen(controller: setup, onSkip: setup.finishFirstRun);
+          return SetupScreen(
+            controller: setup,
+            onSkip: setup.finishFirstRun,
+            dictation: controller,
+          );
         }
         final hasTranscript = controller.transcript != null;
         final now = DateTime.now();

@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to tell Wi-Fi from mobile data, so setup downloads the speech model by itself on Wi-Fi only. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Floating bubble: draws above other apps. The user grants this in
          system settings, there is no runtime dialog for it. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

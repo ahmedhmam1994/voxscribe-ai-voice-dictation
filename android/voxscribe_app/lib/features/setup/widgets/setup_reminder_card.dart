@@ -1,3 +1,4 @@
+import 'package:voxscribe_app/features/setup/domain/time_left.dart';
 import 'package:flutter/material.dart';
 import 'package:voxscribe_app/app/theme/vox_colors.dart';
 import 'package:voxscribe_app/features/setup/domain/setup_status.dart';
@@ -167,8 +168,9 @@ class _Downloading extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '${status.modelMegabytes} MB, once. VoxScribe types as soon as it '
-            'finishes, and works offline from then on.',
+            '${status.modelMegabytes} MB, once'
+            '${timeLeftSuffix(status.modelSecondsLeft)}. VoxScribe types as '
+            'soon as it finishes, and works offline from then on.',
             style: theme.bodyMedium?.copyWith(color: c.muted),
           ),
           Align(

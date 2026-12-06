@@ -24,8 +24,11 @@ class SetupStatus {
     this.modelInstalled = true,
     this.modelDownloading = false,
     this.modelPercent = 0,
+    this.modelSecondsLeft,
     this.modelMegabytes = 0,
     this.modelError,
+    this.unmetered = false,
+    this.modelCancelled = false,
   });
 
   /// Nothing granted yet.
@@ -90,11 +93,23 @@ class SetupStatus {
   /// How far the download is, 0 to 100.
   final int modelPercent;
 
+  /// The download's time left in seconds at its speed so far, or null while
+  /// it is too early to tell.
+  final int? modelSecondsLeft;
+
   /// The size of the download.
   final int modelMegabytes;
 
   /// Why the last download stopped, or null.
   final String? modelError;
+
+  /// On Wi-Fi or another network without a data limit, where setup may
+  /// start the speech model download by itself.
+  final bool unmetered;
+
+  /// The user cancelled the download once, so it is never started for them
+  /// again; they tap Download themselves.
+  final bool modelCancelled;
 
   bool isDone(SetupStep step) => switch (step) {
     SetupStep.model => modelInstalled || modelDownloading,
@@ -133,8 +148,11 @@ class SetupStatus {
       modelInstalled: modelInstalled,
       modelDownloading: modelDownloading,
       modelPercent: modelPercent,
+      modelSecondsLeft: modelSecondsLeft,
       modelMegabytes: modelMegabytes,
       modelError: modelError,
+      unmetered: unmetered,
+      modelCancelled: modelCancelled,
     );
   }
 }

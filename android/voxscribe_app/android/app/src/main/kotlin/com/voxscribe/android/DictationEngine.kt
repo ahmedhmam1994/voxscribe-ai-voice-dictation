@@ -103,6 +103,8 @@ class DictationEngine(
             onFailure(SpeechEngine.notReadyMessage(context))
             return
         }
+        // The model may have been dropped after a quiet spell: load it while the speaker talks.
+        SpeechEngine.warmUp(context)
         screenCapture = if (interactive) FutureTask { ScreenWords.capture(context) }.also { Thread(it).start() } else null
         startCapture()
     }
@@ -259,7 +261,16 @@ class DictationEngine(
                     val spoken = TranscriptCleanup.removeNonSpeechTags(heard)
                     if (spoken.isBlank()) noSpeech = NoSpeech.reason(heldMs, peak)
                     if (heldMs >= FirstRun.TAP_MS && spoken.isBlank()) {
-                        FirstRun.step(context, "no_speech", extra = mapOf("level" to FirstRun.levelFor(peak)))
+                        FirstRun.step(
+                            context,
+                            "no_speech",
+                            extra = mapOf(
+                                "level" to FirstRun.levelFor(peak),
+                                // Which model heard it and the chosen language code: tells a language mismatch from a mic problem.
+                                "model" to FirstRun.modelName(SpeechEngine.neededModel(context)),
+                                "language" to SettingsStore.language(context),
+                            ),
+                        )
                     }
                     val finished = finish(spoken)
                     mainHandler.post { deliver(finished) }

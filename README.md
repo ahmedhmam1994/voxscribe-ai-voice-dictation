@@ -102,7 +102,7 @@ The installer does not require admin rights (per-user install). On first launch,
 
 VoxScribe also has an Android app. A small floating button appears above your keyboard whenever you tap a text box, in any app. Hold it, talk, release, and the text is typed into the box. It works with whichever keyboard your phone already uses, and your voice is transcribed on the phone, never uploaded.
 
-**Current version: 1.1.4.** Download `VoxScribe-Android-1.1.4.apk` from the [Android 1.1.4 release](https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/tag/android-v1.1.4) and open it. Android will ask you to allow installs from your browser or file manager. It is an APK only for now, not on the Play Store. Already have VoxScribe? Install the new APK over it: your settings and history are kept (add the Quick Settings tile again after updating).
+**Current version: 1.2.2.** Download `VoxScribe-Android-1.2.2.apk` from the [Android 1.2.2 release](https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/tag/android-v1.2.2) and open it. Android will ask you to allow installs from your browser or file manager. It is an APK only for now, not on the Play Store. Already have VoxScribe? Install the new APK over it: your settings and history are kept (add the Quick Settings tile again after updating).
 
 **If Play Protect says "App blocked to protect your device":** Play Protect blocks any app installed from outside the Play Store that asks for the Accessibility permission, whatever the app does. VoxScribe needs Accessibility because it is the only way Android lets an app type into other apps, so the block is about that permission, not about anything found in the app. To install it:
 
@@ -113,16 +113,11 @@ VoxScribe also has an Android app. A small floating button appears above your ke
 
 The menu names can differ a little by phone brand. To check the APK first, compare its SHA-256 with the one on the release page, or upload it to [VirusTotal](https://www.virustotal.com/).
 
-**New in 1.1.4:**
+**New in 1.2.2:**
 
-- Dictating into a draft no longer erases it: your words are added at the cursor and the text you already wrote stays
-- An optional English fast model (about 131 MB, Settings, Dictation) that types English several times faster and more accurately. The standard model stays for Arabic and mixed speech
-- Share a voice note, recording or video from WhatsApp, Files or any app to VoxScribe and the text comes back
-- Fill forms by voice: say "Name Sam Lee, phone 555 0100" and every box fills at once
-- Learns your words: fix a word VoxScribe got wrong and it makes that fix from then on
-- Names shown on screen, like the person you are writing to, are spelled right
-- Better formatting: missing full stops, "three forty five pm" as 3:45 PM, "order number four eight two nine" as 4829
-- A privacy receipt in Settings that lists every time the app went online and what it sent
+- Uses far less memory between dictations (about 80 MB instead of 900 MB on our test phone), so Android is much less likely to close the floating button. After a few quiet minutes, the first dictation takes about 2 seconds longer while the speech model loads
+- Setup downloads the speech model by itself on Wi-Fi and shows the time left
+- When the text cannot be typed into a box, VoxScribe says it was copied to the clipboard and saved in History, so it is never lost
 - Settings reorganized into Setup, Dictation, Floating button, Voice and words, Pro, Appearance, and Privacy and data
 
 Known issue: Xiaomi Notes can place dictated text a few characters off, because of its own editor. Gmail, Messages and most other apps are fine.

@@ -99,6 +99,107 @@ void main() {
       expect(controller.showPractice, isFalse);
     });
 
+    test('on Wi-Fi the speech model download starts without a tap', () async {
+      final platform = FakeSetupPlatform(
+        const SetupStatus(
+          microphone: false,
+          accessibility: false,
+          overlay: false,
+          bubbleRunning: false,
+          modelInstalled: false,
+          unmetered: true,
+        ),
+      );
+      final controller = SetupController(platform: platform);
+      await controller.refresh();
+      expect(platform.calls, ['downloadModel']);
+      controller.dispose();
+    });
+
+    test(
+      'no download by itself on mobile data, after a cancel or a failure',
+      () async {
+        for (final status in const [
+          SetupStatus(
+            microphone: false,
+            accessibility: false,
+            overlay: false,
+            bubbleRunning: false,
+            modelInstalled: false,
+          ),
+          SetupStatus(
+            microphone: false,
+            accessibility: false,
+            overlay: false,
+            bubbleRunning: false,
+            modelInstalled: false,
+            unmetered: true,
+            modelCancelled: true,
+          ),
+          SetupStatus(
+            microphone: false,
+            accessibility: false,
+            overlay: false,
+            bubbleRunning: false,
+            modelInstalled: false,
+            unmetered: true,
+            modelError: 'The download failed.',
+          ),
+        ]) {
+          final platform = FakeSetupPlatform(status);
+          await SetupController(platform: platform).refresh();
+          expect(platform.calls, isEmpty);
+        }
+      },
+    );
+
+    test('the last permission on a new install turns the button on', () async {
+      final platform = FakeSetupPlatform(_newPhone);
+      final controller = SetupController(platform: platform);
+      await controller.refresh();
+      expect(platform.calls, isEmpty);
+      platform.status = const SetupStatus(
+        microphone: true,
+        accessibility: true,
+        overlay: true,
+        bubbleRunning: false,
+        bubbleUsed: false,
+        batteryUnrestricted: false,
+      );
+      await controller.refresh();
+      expect(platform.calls, ['setBubbleRunning:true']);
+      expect(controller.showPractice, isTrue);
+    });
+
+    test('a set-up phone with the button off is left alone', () async {
+      final platform = FakeSetupPlatform(
+        _readyNeverPressed.copyWith(bubbleRunning: false),
+      );
+      await SetupController(platform: platform).refresh();
+      expect(platform.calls, isEmpty);
+    });
+
+    test(
+      'try it now shows on the first run once the microphone is allowed',
+      () async {
+        final platform = FakeSetupPlatform(_newPhone);
+        final controller = SetupController(platform: platform);
+        await controller.refresh();
+        expect(controller.showTryNow, isFalse);
+        platform.status = const SetupStatus(
+          microphone: true,
+          accessibility: false,
+          overlay: false,
+          bubbleRunning: false,
+          bubbleUsed: false,
+        );
+        await controller.refresh();
+        expect(controller.showTryNow, isTrue);
+        controller.hideTryNow();
+        expect(controller.showTryNow, isFalse);
+      },
+    );
+
     test('no practice before the button is on', () async {
       final controller = SetupController(
         platform: FakeSetupPlatform(
@@ -122,6 +223,26 @@ void main() {
       expect(find.text('A few quick steps'), findsNothing);
     },
   );
+
+  testWidgets('a new install with the microphone allowed can try dictation '
+      'inside setup', (tester) async {
+    await _start(
+      tester,
+      const SetupStatus(
+        microphone: true,
+        accessibility: false,
+        overlay: false,
+        bubbleRunning: false,
+        setupSeen: false,
+        bubbleUsed: false,
+      ),
+    );
+    expect(find.text('Try it now'), findsOneWidget);
+    expect(find.text('Hold and talk'), findsOneWidget);
+    await tester.tap(find.text('Hide'));
+    await tester.pumpAndSettle();
+    expect(find.text('Try it now'), findsNothing);
+  });
 
   testWidgets('a set-up phone opens on Dictation as before', (tester) async {
     await _start(tester, SetupStatus.none);

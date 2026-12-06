@@ -29,6 +29,10 @@ class _IntroSplashState extends State<IntroSplash>
   // The app underneath is built only once the logo has grown, so building it
   // cannot make the opening of the animation stutter.
   bool _mountChild = false;
+  // Keeps the app underneath the same widget when the splash steps aside, so
+  // it is not built a second time (that ran its start-up twice, e.g. two
+  // "what's new" sheets).
+  final _childKey = GlobalKey();
   // Android's "Remove animations": show the settled logo and just fade through.
   late final bool _calm = WidgetsBinding
       .instance
@@ -74,11 +78,12 @@ class _IntroSplashState extends State<IntroSplash>
 
   @override
   Widget build(BuildContext context) {
-    if (_done) return widget.child;
+    final child = KeyedSubtree(key: _childKey, child: widget.child);
+    if (_done) return child;
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (_mountChild || _calm) widget.child,
+        if (_mountChild || _calm) child,
         AnimatedBuilder(
           animation: _controller,
           builder: (context, _) {

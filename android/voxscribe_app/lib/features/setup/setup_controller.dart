@@ -72,6 +72,61 @@ class SetupController extends ChangeNotifier {
     notifyListeners();
   }
 
+  var _tryHidden = false;
+
+  /// Offer a try of dictation inside the app during the first run, as soon as
+  /// the microphone is allowed: people see it work before Android's two
+  /// harder permission screens, which is where most new users stopped.
+  bool get showTryNow =>
+      _loaded &&
+      _firstRun &&
+      !_tryHidden &&
+      _status.microphone &&
+      !(_status.accessibility && _status.overlay);
+
+  /// Hide on the try card.
+  void hideTryNow() {
+    _tryHidden = true;
+    notifyListeners();
+  }
+
+  var _autoDownloadTried = false;
+  var _autoStartTried = false;
+
+  /// Start the speech model download without a tap, once per session: only
+  /// on Wi-Fi (it is hundreds of MB), never after a failure (the card offers
+  /// Try again) and never after the user cancelled it.
+  bool get _shouldAutoDownload =>
+      !_autoDownloadTried &&
+      !_status.modelInstalled &&
+      !_status.modelDownloading &&
+      _status.modelError == null &&
+      !_status.modelCancelled &&
+      _status.unmetered;
+
+  /// On a new install, turn the floating button on as soon as the last
+  /// permission is given, so the practice box comes next instead of two more
+  /// taps. The battery card stays on screen.
+  bool get _shouldAutoStart =>
+      !_autoStartTried &&
+      _firstRun &&
+      _status.permissionsComplete &&
+      !_status.bubbleRunning;
+
+  Future<void> _autoSteps() async {
+    if (_shouldAutoDownload) {
+      _autoDownloadTried = true;
+      await platform.downloadModel();
+      _status = await platform.getStatus();
+      _watchDownload();
+    }
+    if (_shouldAutoStart) {
+      _autoStartTried = true;
+      await platform.setBubbleRunning(running: true);
+      _status = await platform.getStatus();
+    }
+  }
+
   /// Call when the setup screen opens.
   Future<void> opened() async {
     try {
@@ -107,6 +162,7 @@ class SetupController extends ChangeNotifier {
           _status.bubbleUsed) {
         _firstRun = false;
       }
+      await _autoSteps();
     } on SetupException catch (error) {
       _errorMessage = error.message;
     }

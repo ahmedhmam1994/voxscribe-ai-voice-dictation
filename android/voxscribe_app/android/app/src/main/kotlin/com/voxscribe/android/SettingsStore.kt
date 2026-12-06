@@ -119,6 +119,13 @@ object SettingsStore {
     /** The Xiaomi tips (Autostart, lock in recent apps) were read and closed. */
     fun xiaomiTipsDone(context: Context): Boolean = prefs(context).getBoolean("xiaomi_tips_done", false)
 
+    /** The user cancelled the speech model download, so setup must not start it again by itself. */
+    fun modelDownloadCancelled(context: Context): Boolean = prefs(context).getBoolean("model_download_cancelled", false)
+
+    fun setModelDownloadCancelled(context: Context, cancelled: Boolean) {
+        prefs(context).edit().putBoolean("model_download_cancelled", cancelled).apply()
+    }
+
     fun setXiaomiTipsDone(context: Context) {
         prefs(context).edit().putBoolean("xiaomi_tips_done", true).apply()
     }

@@ -150,6 +150,35 @@ class TermPacksTest {
         val spoken = TextPipeline.process("start lisinipril five milligrams twice daily", options) as Spoken.Text
         assertEquals("start lisinopril 5 mg BID", spoken.text)
     }
+
+    // False flips (benchmark/false_flips.py on Windows): words said right that a pack changed.
+    private val common: Set<String> = File("src/main/assets/common-words.txt").readLines()
+        .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toHashSet()
+
+    @Test fun everydayWordsSaidRightAreNeverFlipped() {
+        for (text in listOf(
+            "segregation of duties matters",
+            "this law would take away the right to appeal",
+            "we will follow up on the report",
+            "where as before nothing changed",
+            "the region there of was occupied",
+            "please stand up for the vote",
+            "we need their buy in on this",
+        )) {
+            assertEquals(text, TermPacks.correct(text, ALL_TERMS, ALL_FUZZY, common))
+        }
+    }
+
+    @Test fun realRepairsStillHappenWithTheEverydayGuard() {
+        for ((said, fixed) in listOf(
+            "start lisinipril today" to "start lisinopril today",
+            "met formin twice daily" to "metformin twice daily",
+            "the amendment is in admissible" to "the amendment is inadmissible",
+            "the x ray showed nothing" to "the X-ray showed nothing",
+        )) {
+            assertEquals(fixed, TermPacks.correct(said, ALL_TERMS, ALL_FUZZY, common))
+        }
+    }
 }
 
 class SpokenFormatsTest {

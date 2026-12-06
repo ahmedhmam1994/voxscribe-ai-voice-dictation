@@ -21,7 +21,12 @@ import java.util.UUID
  *
  * - First-run funnel steps (see [FirstRun]): the speech model loaded, the microphone opened,
  *   the first press, and the failures that keep people from a first dictation, each with
- *   a short fixed code.
+ *   a short fixed code. Also the first tap on each setup step ("setup_asked"), the
+ *   speech model download (started, finished with a time range, failed with a code),
+ *   the model and language code on "no_speech", "bubble_revived" when the
+ *   button is brought back after the phone stopped it, and "model_load" (a time
+ *   range and the model name, at most once a day) when the speech model is loaded
+ *   again after it was dropped for being idle.
  * - "leaver_answer", at most once per install: the choice picked in the one-time
  *   question shown after a few days without dictating (see [LeaverQuestion]).
  *

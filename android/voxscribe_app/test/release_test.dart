@@ -54,11 +54,19 @@ void main() {
 
   group('ReleaseController', () {
     test('shows notes the first time a version with notes opens', () async {
-      final repo = FakeReleaseRepository(lastSeen: null);
+      final repo = FakeReleaseRepository(lastSeen: '0.9.0');
       final controller = ReleaseController(repository: repo);
       await controller.start();
       expect(controller.pendingNotes, isNotNull);
       await controller.dismissNotes();
+      expect(controller.pendingNotes, isNull);
+      expect(repo.lastSeen, '1.0.0');
+    });
+
+    test('a new install skips the notes and marks them seen', () async {
+      final repo = FakeReleaseRepository(lastSeen: null);
+      final controller = ReleaseController(repository: repo);
+      await controller.start();
       expect(controller.pendingNotes, isNull);
       expect(repo.lastSeen, '1.0.0');
     });
@@ -110,7 +118,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        buildTestApp(release: FakeReleaseRepository(lastSeen: null)),
+        buildTestApp(release: FakeReleaseRepository(lastSeen: '0.9.0')),
       );
       await tester.pumpAndSettle();
       expect(find.text("What's new in 1.0.0"), findsOneWidget);

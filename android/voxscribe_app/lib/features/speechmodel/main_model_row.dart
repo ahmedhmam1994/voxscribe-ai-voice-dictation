@@ -1,3 +1,5 @@
+import 'package:voxscribe_app/features/setup/domain/time_left.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -96,6 +98,7 @@ class _MainModelRowState extends State<MainModelRow> {
     final installed = status['installed'] == true;
     final downloading = status['downloading'] == true;
     final percent = (status['percent'] as num?)?.toInt() ?? 0;
+    final secondsLeft = (status['secondsLeft'] as num?)?.toInt();
     final megabytes = (status['megabytes'] as num?)?.toInt() ?? 0;
     final error = status['error'] as String?;
     final c = context.vox;
@@ -103,7 +106,9 @@ class _MainModelRowState extends State<MainModelRow> {
     if (downloading) {
       return SettingsRow(
         title: widget.title,
-        subtitle: 'Downloading, $percent%. Tap to cancel.',
+        subtitle:
+            'Downloading, $percent%${timeLeftSuffix(secondsLeft)}. '
+            'Tap to cancel.',
         trailing: SizedBox(
           width: 22,
           height: 22,

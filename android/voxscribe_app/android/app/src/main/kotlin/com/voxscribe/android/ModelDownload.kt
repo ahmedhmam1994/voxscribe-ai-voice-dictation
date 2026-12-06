@@ -28,6 +28,9 @@ class ModelDownload(
     @Volatile private var percent = 0
     @Volatile private var error: String? = null
     @Volatile private var cancelled = false
+    @Volatile private var secondsLeft: Int? = null
+    @Volatile private var startedAt = 0L
+    @Volatile private var fetched = 0L
 
     private val totalBytes = files.sumOf { it.bytes }
 
@@ -42,6 +45,8 @@ class ModelDownload(
         "installed" to isInstalled(context),
         "downloading" to downloading,
         "percent" to percent,
+        // Null until there is enough of the download to judge the speed.
+        "secondsLeft" to if (downloading) secondsLeft else null,
         "error" to error,
         "megabytes" to ((totalBytes + 500_000) / 1_000_000).toInt(),
     ) + extra
@@ -59,6 +64,14 @@ class ModelDownload(
         cancelled = false
         percent = 0
         error = null
+        secondsLeft = null
+        fetched = 0L
+        startedAt = System.currentTimeMillis()
+        // Only the fixed model name goes out with these, never a URL or an error message.
+        // Same names as no_speech sends (see [FirstRun.modelName]).
+        val model = mapOf("model" to if (feature == "arabic_model") "nemotron" else feature.removeSuffix("_model"))
+        FirstRun.step(app, "model_download_started", extra = model)
+        val started = System.currentTimeMillis()
         Thread {
             try {
                 dir(app).mkdirs()
@@ -69,14 +82,32 @@ class ModelDownload(
                 }
                 percent = 100
                 FirstRun.feature(app, feature)
+                FirstRun.step(
+                    app,
+                    "model_downloaded",
+                    extra = model + ("time" to FirstRun.downloadBucket(System.currentTimeMillis() - started)),
+                )
             } catch (e: Exception) {
                 error = if (cancelled) "Cancelled." else (e.message ?: "The download failed.")
+                FirstRun.step(app, "model_download_failed", FirstRun.downloadCode(e, cancelled), extra = model)
                 dir(app).deleteRecursively()
             } finally {
                 downloading = false
                 onFinished()
             }
         }.start()
+    }
+
+    companion object {
+        /**
+         * Time left at the average speed so far, or null until at least 5 seconds
+         * and 2 MB have arrived, so a slow first second does not show "3 hours".
+         */
+        fun estimateSecondsLeft(fetchedBytes: Long, elapsedMs: Long, remainingBytes: Long): Int? {
+            if (elapsedMs < 5_000 || fetchedBytes < 2_000_000) return null
+            val bytesPerSecond = fetchedBytes * 1000.0 / elapsedMs
+            return (remainingBytes.coerceAtLeast(0) / bytesPerSecond).toInt()
+        }
     }
 
     fun delete(context: Context) {
@@ -107,7 +138,10 @@ class ModelDownload(
                         out.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         done += n
-                        percent = ((before + done.coerceAtMost(f.bytes)) * 99 / totalBytes).toInt()
+                        fetched += n
+                        val sofar = before + done.coerceAtMost(f.bytes)
+                        percent = (sofar * 99 / totalBytes).toInt()
+                        secondsLeft = estimateSecondsLeft(fetched, System.currentTimeMillis() - startedAt, totalBytes - sofar)
                     }
                 }
             }

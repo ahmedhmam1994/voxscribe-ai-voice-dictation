@@ -35,8 +35,11 @@ class MethodChannelSetupPlatform implements SetupPlatform {
       modelInstalled: map['modelInstalled'] ?? false,
       modelDownloading: map['modelDownloading'] ?? false,
       modelPercent: (values['modelPercent'] as num?)?.toInt() ?? 0,
+      modelSecondsLeft: (values['modelSecondsLeft'] as num?)?.toInt(),
       modelMegabytes: (values['modelMegabytes'] as num?)?.toInt() ?? 0,
       modelError: values['modelError'] as String?,
+      unmetered: map['unmetered'] ?? false,
+      modelCancelled: map['modelCancelled'] ?? false,
     );
   }
 

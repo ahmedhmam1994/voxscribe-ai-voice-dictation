@@ -55,7 +55,8 @@
     <string name="bubble_notification_channel_desc">Shown while VoxScribe\'s floating dictation bubble is active</string>
     <string name="bubble_notification_title">VoxScribe bubble is active</string>
     <string name="bubble_notification_text">Hold or tap the bubble anywhere to dictate</string>
-    <string name="bubble_insert_failed_clipboard_fallback">Couldn\'t insert directly, copied to clipboard instead</string>
+    <string name="bubble_insert_failed_clipboard_fallback">Couldn\'t type it here. Copied to the clipboard and saved in History.</string>
+    <string name="bubble_insert_failed_no_field">No text box selected. Your words are copied to the clipboard and saved in History.</string>
 
     <string name="setup_bubble_section_label">FLOATING BUBBLE MODE</string>
     <string name="setup_bubble_section_subtitle">An alternative to switching keyboards: a small bubble floats over any app. Hold it to talk, release to insert the text right where you\'re typing.</string>

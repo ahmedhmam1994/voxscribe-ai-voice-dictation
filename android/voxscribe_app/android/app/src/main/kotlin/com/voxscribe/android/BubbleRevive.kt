@@ -45,7 +45,11 @@ object BubbleRevive {
         if (!revive) return
         lastTry = now
         runCatching { ContextCompat.startForegroundService(app, Intent(app, BubbleService::class.java)) }
-            .onSuccess { Log.i(TAG, "Floating button started again") }
+            .onSuccess {
+                Log.i(TAG, "Floating button started again")
+                // Says whether bringing the button back works after the phone stopped it.
+                FirstRun.step(app, "bubble_revived")
+            }
             .onFailure { Log.w(TAG, "Android refused to start the floating button again", it) }
     }
 

@@ -14,7 +14,9 @@ import kotlin.math.min
  * formin" to "metformin") and, for the rare words a pack marks as safe for it
  * (drug names), repairs a misspelling or a same-sounding spelling ("lisinipril"
  * to "lisinopril"). Ordinary words are never repaired that way, since
- * "expression" is one slip from "depression".
+ * "expression" is one slip from "depression", and neither is any everyday word
+ * ("inclusion" was once turned into "inclisiran"). Two everyday words are never
+ * joined into a listed term either: "take away the right" stays, not "takeaway".
  *
  * A pack file may hold the line "# fuzzy: on" before such rare terms and
  * "# fuzzy: off" after them. Without those lines a term only gets its casing fixed.
@@ -151,6 +153,8 @@ object TermPacks {
         val fuzzy = LinkedHashMap<String, String>()
         val acronyms = HashMap<String, String>()
         var maxWords = 1
+        /** "follow up" for "follow-up": joins words, so it gets the everyday-word guard. */
+        val hyphenPhrase = HashSet<String>()
 
         init {
             for (term in terms) {
@@ -163,6 +167,7 @@ object TermPacks {
                     if ('-' in term) {
                         // "X ray" and "xray" for "X-ray": a model drops the hyphen.
                         phrase.putIfAbsent(term.lowercase().replace("-", " "), term)
+                        hyphenPhrase.add(term.lowercase().replace("-", " "))
                         maxWords = maxOf(maxWords, term.count { it == '-' } + 1)
                     }
                 } else if (words.size <= MAX_PHRASE_WORDS) {
@@ -176,9 +181,11 @@ object TermPacks {
         }
 
         /** A fuzzy-safe listed word that [token] is a clear mishearing of. */
-        fun near(token: String): String? {
+        fun near(token: String, common: Set<String>): String? {
             val lower = token.lowercase()
             if (!token.isAlpha() || lower.length < MIN_FUZZY || lower in single) return null
+            // A real word said right ("inclusion"), not a misheard drug name.
+            if (ScreenWords.isCommon(lower, common)) return null
             val scored = fuzzy.mapNotNull { (candidateLower, candidate) ->
                 closeness(lower, candidateLower)?.let { it to candidate }
             }.sortedWith(compareBy({ it.first }, { it.second }))
@@ -212,8 +219,16 @@ object TermPacks {
         return canonical
     }
 
-    /** Rewrites the words of [text] that match a listed term. Text without Latin letters is left alone. */
-    fun correct(text: String, terms: List<String>, fuzzyTerms: List<String> = emptyList()): String {
+    /**
+     * Rewrites the words of [text] that match a listed term. Text without Latin letters is left alone.
+     * [common] is the everyday-words list ([ScreenWords.common]): those words are never repaired or joined.
+     */
+    fun correct(
+        text: String,
+        terms: List<String>,
+        fuzzyTerms: List<String> = emptyList(),
+        common: Set<String> = emptySet(),
+    ): String {
         if (terms.isEmpty() || text.isEmpty()) return text
         val index = index(terms, fuzzyTerms)
         val tokens = token.findAll(text).toList()
@@ -233,17 +248,22 @@ object TermPacks {
                 val lowerWords = window.map { it.value.lowercase() }
                 var canonical: String? = null
                 if (size >= 2) {
-                    canonical = index.phrase[lowerWords.joinToString(" ")]
+                    val spaced = lowerWords.joinToString(" ")
+                    // Two everyday words stay as said: "take away the right", "where as". A single
+                    // letter is not one ("x ray" still becomes "X-ray").
+                    val everyday = common.isNotEmpty() && lowerWords.all { it.length > 1 && ScreenWords.isCommon(it, common) }
+                    canonical = index.phrase[spaced]
+                    if (canonical != null && everyday && spaced in index.hyphenPhrase) canonical = null
                     if (canonical == null && lowerWords.all { it.length == 1 }) {
                         // Letters spelled out ("C A C") for a listed acronym.
                         canonical = index.acronyms[lowerWords.joinToString("")]
                     }
-                    if (canonical == null && size <= 3) {
+                    if (canonical == null && size <= 3 && !everyday) {
                         val joined = lowerWords.joinToString("")
                         if (joined.length >= MIN_JOINED) canonical = index.single[joined]
                     }
                 } else {
-                    canonical = index.single[lowerWords[0]] ?: index.near(original)
+                    canonical = index.single[lowerWords[0]] ?: index.near(original, common)
                 }
                 if (canonical == null) continue
                 val fixed = like(original, canonical, text, start)

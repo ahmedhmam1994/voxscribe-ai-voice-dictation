@@ -14,6 +14,34 @@ class FirstRunTest {
     }
 
     @Test
+    fun downloadTimesAreRangesNeverExactMinutes() {
+        assertEquals("under_1m", FirstRun.downloadBucket(59_999))
+        assertEquals("1_5m", FirstRun.downloadBucket(60_000))
+        assertEquals("5_15m", FirstRun.downloadBucket(5 * 60_000L))
+        assertEquals("over_15m", FirstRun.downloadBucket(15 * 60_000L))
+    }
+
+    @Test
+    fun downloadFailuresBecomeFixedCodesNotMessages() {
+        val any = IllegalStateException("anything")
+        assertEquals("cancelled", FirstRun.downloadCode(any, cancelled = true))
+        assertEquals("http", FirstRun.downloadCode(IllegalStateException("The download server answered 404."), false))
+        assertEquals("incomplete", FirstRun.downloadCode(IllegalStateException("The file arrived incomplete. Try again."), false))
+        assertEquals("checksum", FirstRun.downloadCode(IllegalStateException("The file did not match its checksum. Try again."), false))
+        assertEquals("save", FirstRun.downloadCode(IllegalStateException("Could not save the file."), false))
+        assertEquals("storage", FirstRun.downloadCode(java.io.IOException("write failed: ENOSPC (No space left on device)"), false))
+        assertEquals("network", FirstRun.downloadCode(java.net.UnknownHostException("github.com"), false))
+        assertEquals("network", FirstRun.downloadCode(java.net.SocketTimeoutException("timeout"), false))
+        assertEquals("other", FirstRun.downloadCode(any, false))
+    }
+
+    @Test
+    fun modelsAreSentByFixedName() {
+        assertEquals("granite", FirstRun.modelName(SpeechEngine.Model.GRANITE))
+        assertEquals("nemotron", FirstRun.modelName(SpeechEngine.Model.NEMOTRON))
+    }
+
+    @Test
     fun theLoudestSampleSaysSilentQuietOrNormal() {
         assertEquals("silent", FirstRun.levelFor(0.005f))
         assertEquals("quiet", FirstRun.levelFor(0.03f))

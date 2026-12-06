@@ -56,7 +56,7 @@ data class TextOptions(
     val spokenFormatPacks: List<String> = emptyList(),
     /** The names on screen when this was said, for [ScreenWords]; empty when that is off. */
     val screenTerms: List<String> = emptyList(),
-    /** The everyday words that are never taken for a name. */
+    /** The everyday words that are never taken for a name, nor changed by the term packs. */
     val commonWords: Set<String> = emptySet(),
     /** True with Nemotron, which leaves the last full stop out. Granite writes its own. */
     val closeEnd: Boolean = false,
@@ -157,7 +157,7 @@ object TextPipeline {
             if (text.isNotEmpty() && !options.endPeriod) text = Modes.dropFinalPeriod(text)
         }
         if (text.isNotEmpty()) text = Replacements.apply(text, options.replacements)
-        if (text.isNotEmpty()) text = TermPacks.correct(text, options.packTerms, options.packFuzzyTerms)
+        if (text.isNotEmpty()) text = TermPacks.correct(text, options.packTerms, options.packFuzzyTerms, options.commonWords)
         if (text.isNotEmpty()) text = ScreenWords.correct(text, options.screenTerms, options.commonWords)
         if (text.isNotEmpty()) text = SpokenFormats.apply(text, options.spokenFormatPacks)
         if (text.isNotEmpty() && options.pro) text = SnippetExpander.expand(text, options.snippets)
@@ -225,7 +225,8 @@ object TextPipeline {
             packFuzzyTerms = TermPacks.combinedFuzzy(packs),
             spokenFormatPacks = if (saved.spokenFormats) packIds else emptyList(),
             screenTerms = screenTerms,
-            commonWords = if (screenTerms.isEmpty()) emptySet() else ScreenWords.common(context),
+            // Screen spelling and the term packs both leave everyday words alone.
+            commonWords = if (screenTerms.isEmpty() && packs.isEmpty()) emptySet() else ScreenWords.common(context),
             closeEnd = SpeechEngine.neededModel(context) == SpeechEngine.Model.NEMOTRON,
             language = SettingsStore.language(context),
         )

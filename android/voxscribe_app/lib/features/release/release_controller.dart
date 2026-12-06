@@ -27,7 +27,11 @@ class ReleaseController extends ChangeNotifier {
     final saved = await repository.state();
     _version = saved.version;
     final notes = whatsNewFor(saved.version);
-    if (saved.lastSeen != saved.version) {
+    if (saved.lastSeen == null) {
+      // A new install: nothing changed for this person, and a notes sheet would
+      // cover setup, the step new people most often give up on.
+      await repository.markSeen(saved.version);
+    } else if (saved.lastSeen != saved.version) {
       if (notes != null) {
         _notes = notes;
       } else {
