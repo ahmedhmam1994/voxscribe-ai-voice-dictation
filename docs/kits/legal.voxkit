@@ -1,0 +1,14 @@
+{
+  "voxkit": 1,
+  "name": "Legal letters",
+  "about": "For lawyers, paralegals and anyone writing letters and memos. Legal terms spelled right, section numbers and amounts written properly, full sentences with punctuation.",
+  "settings": {
+    "mode": "email",
+    "cleanup": true,
+    "voice_commands": true,
+    "spoken_formats": true,
+    "smart": true
+  },
+  "add_packs": ["legal"],
+  "add_words": []
+}

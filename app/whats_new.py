@@ -9,6 +9,37 @@ could realistically be upgrading from.
 from __future__ import annotations
 
 WHATS_NEW: dict[str, str] = {
+    "1.9.2": (
+        "- New (Pro): Kits, on the new Kits page. One tap sets VoxScribe up for the way "
+        "you work: Medical, Legal, Accessibility, Code, or Writer and student. Each kit "
+        "shows exactly what it changes, and Undo puts your own settings back.\n"
+        "- New (Pro): save your own setup as a kit and share it as a .voxkit file, so a "
+        "clinic or a team hands one setup to everyone. Double-click a .voxkit file to "
+        "add it. A kit holds settings and words, never recordings.\n"
+        "- New: \"Fix a word\" on the Dictation page. Type what VoxScribe wrote and what it "
+        "should be, and it gets it right from then on. Works for one word or several, so "
+        "a word split in two is fixed too.\n"
+        "- New: choose the dictation mode right on the Dictation page: Chat, Email, Notes "
+        "or your own settings. With Pro, also Code, and Automatic, which picks the mode "
+        "for the app you are in.\n"
+        "- New: \"Holding a key down is hard for me\" on the welcome screen switches the "
+        "key to press once to start, once to stop.\n"
+        "- New: the Features page shows everything VoxScribe can do, free or Pro, with a "
+        "button to try each one or set it up. While the transcript is empty, the "
+        "Dictation page shows six of them to try.\n"
+        "- New: a simpler Settings page. One line per setting, with a ? that explains it.\n"
+        "- New: Croatian in the language list.\n"
+        "- Fixed: learning your words no longer learns a word you are still typing, or "
+        "the next word typed before its space.\n"
+        "- Fixed: Save changes stayed grey after importing a word pack, learning words "
+        "from a folder or choosing a folder in Settings.\n"
+        "- Fixed: a date said in words, like \"May twenty fourth nineteen ninety four\", "
+        "now fills the date box of a form.\n"
+        "- Fixed: in a browser, clicking into another box and dictating again no longer "
+        "adds a space in front.\n"
+        "- Fixed: Yes and No questions, like the one before a model download, were hard "
+        "to read. They now use VoxScribe's own colours."
+    ),
     "1.9.1": (
         "- New (Pro): the Translate key. Choose it on the new Translate page. Hold it, "
         "speak your language, let go, and the translation is typed where your cursor "

@@ -122,7 +122,9 @@ The menu names can differ a little by phone brand. To check the APK first, compa
 
 Known issue: Xiaomi Notes can place dictated text a few characters off, because of its own editor. Gmail, Messages and most other apps are fine.
 
-**Automatic updates:** add this repository to [Obtainium](https://obtainium.imranr.dev/) (Add App, paste the repo URL) and set "Filter release titles by regular expression" to `Android`, so it skips the Windows releases.
+**If the Accessibility switch is greyed out ("Restricted setting"):** Android 13 and newer do this for apps installed from a file. Tap the switch once and tap OK on the warning, then open Settings, Apps, VoxScribe, tap the three dots at the top right and tap **Allow restricted settings**.
+
+**Skip that step: install with Obtainium.** [Obtainium](https://obtainium.imranr.dev/) installs and updates apps straight from their GitHub releases, and Android treats an app installed this way like one from an app store, so the Accessibility switch is not greyed out (checked on Android 16 and on a Xiaomi phone with HyperOS). In Obtainium, tap Add App, paste this repository's URL, and set "Filter release titles by regular expression" to `Android`, so it skips the Windows releases. It also installs each new version for you.
 
 - Android 8 or newer, 64-bit phone (almost every phone from the last several years)
 - The speech model is bundled in the app, so the download is about 115 MB and it works in airplane mode
@@ -161,7 +163,7 @@ The Android source is in [`android/voxscribe_app`](android/voxscribe_app): Flutt
 
 - Audio is captured, transcribed, and discarded locally: your audio and text are never sent to a server
 - Text cleanup is regex-based, running entirely on your machine: no AI API calls
-- Network use is limited to: the one-time Whisper model download on first run (plus any optional speech model or GPU files you choose to download), a check for new versions on GitHub, anonymous usage pings (event name, app version, OS version and a random id; on launch (every launch on Windows, at most once a day on Android), the first time you dictate, once on each day you dictate, and on both apps a few first-run steps and failure codes such as the model loading, the microphone opening or a dictation coming back empty, with no messages, device names, audio or text; can be turned off in Settings), and a one-time activation request if you buy Pro. On Android, Settings has a privacy receipt that lists every one of these connections and what it sent. See the [privacy policy](https://voxscribe.dev/privacy) for details
+- Network use is limited to: the one-time Whisper model download on first run, and on Windows a check with Hugging Face at each start that the Whisper model has not changed; downloads you choose yourself (other speech models, GPU files, the Assistant's model, the speaker label model, the web link tool) and, when you paste a web link, the audio from that site; a check for new versions on GitHub; anonymous usage pings (event name, app version, OS version and a random id, plus for some events a short fixed label such as a feature's name, a failure code, a rough time range or your welcome screen answers; sent on launch (every launch on Windows, at most once a day on Android), the first time you dictate, once on each day you dictate, a few first-run steps and failures, and the first time you use each feature, with no messages, device names, audio or text; can be turned off in Settings); and a one-time activation request if you buy Pro. On Android, Settings has a privacy receipt that lists every one of these connections and what it sent. See the [privacy policy](https://voxscribe.dev/privacy) for details
 
 ## Building from source
 

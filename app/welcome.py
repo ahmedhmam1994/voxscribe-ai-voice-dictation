@@ -17,11 +17,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -237,7 +239,8 @@ class WelcomeDialog(QDialog):
     """The welcome window around the demo, with the three steps spelled out,
     and two questions that set VoxScribe up for your kind of work
     (core/voice_profile.py). `chosen_field` and `chosen_app` are the
-    answers, or None when skipped."""
+    answers, or None when skipped; `wants_toggle` is the "holding a key is
+    hard" box."""
 
     def __init__(self, hotkey: str, stylesheet: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -245,9 +248,32 @@ class WelcomeDialog(QDialog):
         self.setWindowTitle("Welcome to VoxScribe")
         self.setStyleSheet(stylesheet)
         self.setMinimumWidth(600)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 22)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 22)
+        outer.setSpacing(10)
+        # Everything but the buttons scrolls, so a small laptop screen still
+        # shows "Got it" at the bottom.
+        content = QWidget()
+        content.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(28, 24, 28, 4)
         layout.setSpacing(10)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+            "QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px; }"
+            "QScrollBar::handle:vertical { background: #2b2e3b; border-radius: 3px;"
+            " min-height: 30px; }"
+            "QScrollBar::handle:vertical:hover { background: #3a3d4c; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical"
+            " { background: transparent; }"
+        )
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
 
         title = QLabel("Welcome to VoxScribe")
         title.setStyleSheet("font-size: 20px; font-weight: 700; color: #eceef4;")
@@ -279,6 +305,15 @@ class WelcomeDialog(QDialog):
             steps.addWidget(step, 1)
         layout.addLayout(steps)
 
+        self.wants_toggle = False
+        toggle_box = QCheckBox(
+            "Holding a key down is hard for me (press once to start, once to stop)"
+        )
+        toggle_box.setCursor(Qt.PointingHandCursor)
+        toggle_box.setStyleSheet("font-size: 12px; color: #c9cbd6; margin-top: 4px;")
+        toggle_box.toggled.connect(lambda on: setattr(self, "wants_toggle", on))
+        layout.addWidget(toggle_box)
+
         self.chosen_field: str | None = None
         self.chosen_app: str | None = None
         self._field_hint = self._add_question(
@@ -294,6 +329,7 @@ class WelcomeDialog(QDialog):
             lambda choice: setattr(self, "chosen_app", choice.id),
         )
 
+
         note = QLabel(
             "VoxScribe waits in the system tray (bottom right, near the clock). "
             "Change the key, language and more in Settings. The first time, the speech "
@@ -304,6 +340,7 @@ class WelcomeDialog(QDialog):
         layout.addWidget(note)
 
         buttons = QHBoxLayout()
+        buttons.setContentsMargins(28, 0, 28, 0)
         buttons.addStretch(1)
         self.open_button = QPushButton("Open VoxScribe")
         self.open_button.setStyleSheet(
@@ -322,7 +359,12 @@ class WelcomeDialog(QDialog):
             button.setCursor(Qt.PointingHandCursor)
             button.setMinimumHeight(36)
             buttons.addWidget(button)
-        layout.addLayout(buttons)
+        outer.addLayout(buttons)
+        # Open at full height when it fits, else as tall as the screen allows.
+        screen = self.screen().availableGeometry() if self.screen() else None
+        wanted = content.sizeHint().height() + 80
+        if screen is not None:
+            self.resize(self.minimumWidth(), min(wanted, screen.height() - 60))
         got_it.clicked.connect(self.accept)
         self.open_button.clicked.connect(lambda: self.done(2))
 

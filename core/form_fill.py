@@ -363,6 +363,77 @@ _ORDINALS = {
     "seventeenth": 17, "eighteenth": 18, "nineteenth": 19, "twentieth": 20,
     "thirtieth": 30,
 }
+_UNITS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9,
+}
+_TEENS = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_CENTURIES = {"eighteen": 1800, "nineteen": 1900, "twenty": 2000}
+
+
+def _spoken_years(words: list[str]) -> list[str]:
+    """A year said in words becomes its digits: "nineteen ninety four" 1994,
+    "nineteen oh five" 1905, "two thousand and one" 2001, "twenty twenty
+    four" 2024. A century word needs a tens or teens word (or "oh") right
+    after it, so "twenty fourth" stays a day."""
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        word = words[i]
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        after = words[i + 2] if i + 2 < len(words) else ""
+        if word == "two" and nxt == "thousand":
+            year, i = 2000, i + 2
+            if i < len(words) and words[i] == "and":
+                i += 1
+            rest = words[i] if i < len(words) else ""
+            if rest in _TEENS:
+                year, i = year + _TEENS[rest], i + 1
+            elif rest in _TENS:
+                year, i = year + _TENS[rest], i + 1
+                if i < len(words) and words[i] in _UNITS:
+                    year, i = year + _UNITS[words[i]], i + 1
+            elif rest in _UNITS:
+                year, i = year + _UNITS[rest], i + 1
+            out.append(str(year))
+            continue
+        # "June nineteen nineteen eighty": the first "nineteen" is the day
+        # when the next two words make the year.
+        day_first = nxt in _CENTURIES and (after in _TEENS or after in _TENS or after == "oh")
+        if (
+            word in _CENTURIES
+            and not day_first
+            and (nxt in _TEENS or nxt in _TENS or nxt == "oh")
+        ):
+            year = _CENTURIES[word]
+            if nxt == "oh" and after in _UNITS:
+                out.append(str(year + _UNITS[after]))
+                i += 3
+                continue
+            if nxt in _TEENS:
+                out.append(str(year + _TEENS[nxt]))
+                i += 2
+                continue
+            if nxt in _TENS:
+                year += _TENS[nxt]
+                i += 2
+                if after in _UNITS:
+                    year += _UNITS[after]
+                    i += 1
+                out.append(str(year))
+                continue
+        out.append(word)
+        i += 1
+    return out
+
+
 _DATE_PATTERN = re.compile(
     r"(?i)\b(dd|mm|yyyy|yy)[./\- ]+(dd|mm|yyyy|yy)[./\- ]+(dd|mm|yyyy|yy)\b"
 )
@@ -370,9 +441,10 @@ _DATE_PATTERN = re.compile(
 
 def parse_date(text: str) -> tuple[int, int, int] | None:
     """(year, month, day) from a spoken date with its month named: "5 March
-    1990", "March 5th, 1990", "the fifth of March 1990", "2nd Jan 2001".
+    1990", "March 5th, 1990", "the fifth of March 1990", "2nd Jan 2001",
+    "May twenty five nineteen ninety four".
     None for anything else, such as "5/3/1990", whose order is unclear."""
-    words = re.findall(r"[a-z]+|\d+", text.lower())
+    words = _spoken_years(re.findall(r"[a-z]+|\d+", text.lower()))
     month = day = year = None
     pending_tens = 0
     for word in words:
@@ -386,6 +458,12 @@ def parse_date(text: str) -> tuple[int, int, int] | None:
                 day = n
         elif word in ("twenty", "thirty") and day is None:
             pending_tens = 20 if word == "twenty" else 30
+        elif word in _UNITS and day is None:
+            # "twenty five" said as a number, not "twenty fifth".
+            day = pending_tens + _UNITS[word]
+            pending_tens = 0
+        elif word in _TEENS and day is None and not pending_tens:
+            day = _TEENS[word]
         elif word in _ORDINALS and day is None:
             day = pending_tens + _ORDINALS[word] if pending_tens else _ORDINALS[word]
             pending_tens = 0

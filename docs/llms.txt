@@ -1,0 +1,64 @@
+# VoxScribe
+
+> Free, open source voice typing for Windows and Android that runs on your own device, so your voice is never uploaded. Hold a hotkey on Windows (or a floating button on Android), talk, let go, and the text is typed where your cursor is, in any app. Works offline after the speech model downloads once. MIT licensed, no account, no word limits. Optional one-time Pro upgrade: $39.
+
+## Key facts
+
+- Platforms: Windows 10 and 11 (installer from GitHub, winget, Scoop). Android 8 or newer, 64-bit (APK from GitHub, not on the Play Store).
+- Price: the core apps are free with no limits and no subscription. Pro is a one-time $39 unlock covering two PCs and two phones.
+- Privacy: speech recognition runs locally. Audio and dictated text never leave the device. Usage pings are anonymous and can be turned off.
+- Speech engines: Whisper through faster-whisper on the Windows CPU; IBM Granite Speech and NVIDIA Nemotron on Android.
+- Languages: about 28 on Windows plus auto-detect, 21 on Android.
+- Typing: text is typed with keystrokes, not pasted, so the clipboard is untouched. Password fields are skipped.
+- Current versions: Windows 1.9.2, Android 1.2.2.
+- Developer: Ahmed Hmam, independent developer. Source: https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation
+
+## Good fit for
+
+- People who want dictation into any Windows app without a cloud service or subscription.
+- Privacy-sensitive work: health care notes, legal letters, business email.
+- Wrist pain, RSI or limited hand use: press once to start and once to stop instead of holding a key, with read-back.
+- Turning audio and video files into text and .srt subtitles offline.
+- Dictating long prompts for AI chat tools.
+
+## Free features
+
+- Hold-to-talk or press-to-toggle dictation into any app, offline.
+- Filler-word cleanup, spoken punctuation, voice commands such as "scratch that".
+- Custom vocabulary, word replacements, and word packs for medical, legal, business and other fields.
+- Audio and video files to .txt and .srt.
+
+## Pro features ($39 one-time)
+
+- Hands-free mode and the Ask key.
+- Kits: one-tap setups for medical, legal, accessibility, code and writing, shareable as .voxkit files.
+- Translate key: speak one language, type another, on the PC.
+- Fill forms by voice, a rewrite assistant that runs locally, snippets and templates.
+- Larger Whisper models (Medium, Large turbo, Large), smart formatting, per-app profiles.
+- Export to .vtt, .md and .docx with speaker labels.
+
+## Known limits
+
+- Windows and Android only; no macOS, Linux or iOS app.
+- The Windows installer is unsigned, so SmartScreen may warn; winget and Scoop installs avoid that.
+- Smaller models make more mistakes on names, jargon and non-English speech.
+
+## Pages
+
+- [Home](https://voxscribe.dev/): overview, live in-browser demo, free vs Pro
+- [Tutorial](https://voxscribe.dev/tutorial): how to use every feature
+- [Free offline voice dictation for Windows](https://voxscribe.dev/free-voice-dictation-windows)
+- [Dictate into any Windows app](https://voxscribe.dev/dictate-into-any-app-windows)
+- [Offline alternative to Windows voice typing](https://voxscribe.dev/windows-voice-typing-alternative)
+- [Offline Whisper dictation for Windows](https://voxscribe.dev/offline-whisper-dictation-windows)
+- [Dictation kits for nurses, lawyers and tired hands](https://voxscribe.dev/dictation-kits)
+- [Offline voice typing for nurses on Windows](https://voxscribe.dev/offline-voice-typing-for-nurses)
+- [Offline dictation for lawyers on Windows](https://voxscribe.dev/dictation-for-lawyers-windows)
+- [Voice typing for wrist pain and RSI](https://voxscribe.dev/voice-typing-for-wrist-pain-rsi)
+- [Arabic voice typing for Windows](https://voxscribe.dev/arabic-voice-typing-windows)
+- [Free .srt subtitle generator for Windows](https://voxscribe.dev/free-srt-subtitle-generator-windows)
+- [Dictate AI prompts by voice](https://voxscribe.dev/voice-dictation-for-ai-prompts)
+- [Free offline voice typing for Android](https://voxscribe.dev/free-offline-voice-typing-android)
+- [Android voice typing without the cloud](https://voxscribe.dev/offline-voice-typing-android-no-cloud)
+- [Privacy at a glance](https://voxscribe.dev/privacy-at-a-glance): every network connection the apps make
+- [Press kit](https://voxscribe.dev/press): facts, logo and screenshots

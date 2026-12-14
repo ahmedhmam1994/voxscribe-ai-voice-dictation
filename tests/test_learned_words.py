@@ -105,3 +105,15 @@ def test_the_list_keeps_the_newest_two_hundred(monkeypatch, tmp_path):
         fixes = learned_words.add(fixes, Fix(f"Name{i}x", f"Name{i}y"))
     assert len(fixes) == learned_words.MAX
     assert fixes[-1] == Fix(f"Name{learned_words.MAX + 4}x", f"Name{learned_words.MAX + 4}y")
+
+
+def test_next_word_typed_before_its_space_is_not_learned():
+    common = {"of", "the", "and"}
+    assert learned_words.find_fix(
+        "no more mishearing", "no more mishearingof", common=common
+    ) is None
+    assert learned_words.find_fix("say Siobhan", "say Siobhanthe", common=common) is None
+    # A real fix that only adds letters still counts.
+    assert learned_words.find_fix("call Khad", "call Khalid", common=common) == learned_words.Fix(
+        "Khad", "Khalid"
+    )

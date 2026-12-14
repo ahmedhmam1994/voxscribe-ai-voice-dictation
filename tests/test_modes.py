@@ -1,6 +1,14 @@
 """Tests for core/modes.py."""
 
-from core.modes import drop_final_period, effective_options, mode_for_app
+from core.modes import (
+    AUTO_CHOICE,
+    MODES,
+    drop_final_period,
+    effective_options,
+    from_page_choice,
+    mode_for_app,
+    page_choice,
+)
 
 
 def test_free_uses_the_global_mode_everywhere():
@@ -65,3 +73,46 @@ def test_drop_final_period_leaves_ellipsis_and_abbreviations():
 
 def test_drop_final_period_leaves_questions():
     assert drop_final_period("Are you coming?") == "Are you coming?"
+
+
+# -- the Mode list on the Dictation page ----------------------------------------
+
+
+def test_page_shows_automatic_only_with_pro():
+    assert page_choice("notes", True, is_pro=True) == AUTO_CHOICE
+    assert page_choice("notes", True, is_pro=False) == "notes"
+    assert page_choice("email", False, is_pro=True) == "email"
+
+
+def test_page_never_shows_a_pro_mode_without_pro():
+    assert page_choice("code", False, is_pro=False) == "default"
+    assert page_choice("nonsense", False, is_pro=True) == "default"
+
+
+def test_picking_a_mode_with_pro_uses_it_in_every_app():
+    mode, auto = from_page_choice("email", True, is_pro=True)
+    assert (mode, auto) == ("email", False)
+    assert mode_for_app("slack.exe", {}, mode, auto, is_pro=True) == "email"
+
+
+def test_picking_automatic_switches_by_app_again():
+    mode, auto = from_page_choice(AUTO_CHOICE, False, is_pro=True)
+    assert (mode, auto) == ("default", True)
+    assert mode_for_app("slack.exe", {}, mode, auto, is_pro=True) == "chat"
+
+
+def test_free_pick_keeps_the_automatic_switch_for_later():
+    assert from_page_choice("chat", True, is_pro=False) == ("chat", True)
+
+
+def test_pro_choices_are_refused_without_pro():
+    assert from_page_choice(AUTO_CHOICE, True, is_pro=False) is None
+    assert from_page_choice("code", True, is_pro=False) is None
+
+
+def test_what_you_pick_is_what_the_list_shows():
+    for is_pro in (True, False):
+        for choice in (AUTO_CHOICE, *MODES):
+            new = from_page_choice(choice, True, is_pro)
+            if new is not None:
+                assert page_choice(*new, is_pro) == choice

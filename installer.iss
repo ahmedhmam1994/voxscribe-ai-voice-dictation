@@ -3,7 +3,7 @@
 ; this with ISCC.exe to produce a single setup.exe installer in installer_output\.
 
 #define MyAppName "VoxScribe"
-#define MyAppVersion "1.9.1"
+#define MyAppVersion "1.9.2"
 #define MyAppExeName "VoxScribe.exe"
 
 [Setup]
@@ -27,6 +27,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 ArchitecturesInstallIn64BitMode=x64compatible
 ; No admin rights required for a per-user install.
 PrivilegesRequired=lowest
+; Double-clicking a .voxkit kit file opens it in VoxScribe.
+ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -36,6 +38,12 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "dist\VoxScribe\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.voxkit"; ValueType: string; ValueName: ""; ValueData: "VoxScribe.Kit"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\VoxScribe.Kit"; ValueType: string; ValueName: ""; ValueData: "VoxScribe kit"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\VoxScribe.Kit\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\VoxScribe.Kit\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

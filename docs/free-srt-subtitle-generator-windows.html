@@ -43,7 +43,7 @@
     {
       "@type": "Question",
       "name": "Is my video or audio uploaded anywhere?",
-      "acceptedAnswer": { "@type": "Answer", "text": "No. VoxScribe transcribes the file on your own PC with the Whisper model, so the audio never leaves your machine. The only internet use is a one-time download of the speech model on first launch." }
+      "acceptedAnswer": { "@type": "Answer", "text": "No. VoxScribe transcribes the file on your own PC with the Whisper model, so the audio never leaves your machine. The speech model downloads once on first launch; after that, making subtitles needs no internet." }
     },
     {
       "@type": "Question",
@@ -63,7 +63,7 @@
     {
       "@type": "Question",
       "name": "How accurate are the timestamps?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Timestamps come from Whisper's own speech segments, so each subtitle line covers one spoken segment rather than single words. That works well for captions, but you may want to review long lines before publishing." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Each caption card is timed from the words' own timestamps and cut at pauses, so it appears when the voice does. Cards that stay on screen too long or follow a long silence are flagged for you to check before publishing." }
     }
   ]
 }
@@ -95,7 +95,7 @@
   <h2>How to make subtitles from a video or audio file</h2>
   <ol>
     <li>Install VoxScribe and let it download the speech model on first launch (internet needed once)</li>
-    <li>Tick <strong>Also save .srt captions when importing a file</strong> under the Import Audio button</li>
+    <li>Tick <strong>Save .srt captions</strong> under the Import Audio button</li>
     <li>Click <strong>Import Audio</strong> and pick your file, or pick several</li>
     <li>Wait for it to finish. The transcript appears in the app, and an .srt file with the same name is saved right next to your original file</li>
   </ol>
@@ -117,11 +117,11 @@ Each line covers one spoken segment.</pre>
     <li><strong>No limits or bills.</strong> No upload caps, no minute counters, no subscription. The app is free and open source.</li>
     <li><strong>Batch friendly.</strong> Select a whole folder's worth of files and let it run through them.</li>
     <li><strong>Many formats.</strong> wav, mp3, m4a, mp4, mov, flac, ogg, wma, aac and webm.</li>
-    <li><strong>Many languages.</strong> About 28 languages, or auto-detect. Turn on Translate to English to get English subtitles from other languages.</li>
+    <li><strong>Many languages.</strong> 29 languages, or auto-detect. Turn on Translate to English to get English subtitles from other languages.</li>
   </ul>
 
   <div class="card">
-    <strong>Be realistic about the result:</strong> accuracy depends on audio quality and the model size, and each subtitle line covers one spoken segment rather than single words. It is a strong first draft for captions, but skim the file before publishing, especially for names and technical terms. You can add those to the custom vocabulary or word replacement lists in Settings to fix repeat mistakes.
+    <strong>Be realistic about the result:</strong> accuracy depends on audio quality and the model size. It is a strong first draft for captions, but skim the file before publishing, especially for names and technical terms. You can add those to the custom vocabulary or word replacement lists in Settings to fix repeat mistakes.
   </div>
 
   <h2>Captions that follow the voice</h2>
@@ -132,7 +132,7 @@ Each line covers one spoken segment.</pre>
   <h2>Frequently asked questions</h2>
   <div class="faq-item">
     <h3>Is my video or audio uploaded anywhere?</h3>
-    <p>No. VoxScribe transcribes the file on your own PC with the Whisper model, so the audio never leaves your machine. The only internet use is a one-time download of the speech model on first launch.</p>
+    <p>No. VoxScribe transcribes the file on your own PC with the Whisper model, so the audio never leaves your machine. The speech model downloads once on first launch; after that, making subtitles needs no internet.</p>
   </div>
   <div class="faq-item">
     <h3>Which file types can I turn into subtitles?</h3>
@@ -148,14 +148,14 @@ Each line covers one spoken segment.</pre>
   </div>
   <div class="faq-item">
     <h3>How accurate are the timestamps?</h3>
-    <p>Timestamps come from Whisper's own speech segments, so each subtitle line covers one spoken segment rather than single words. That works well for captions, but you may want to review long lines before publishing.</p>
+    <p>Each caption card is timed from the words' own timestamps and cut at pauses, so it appears when the voice does. Cards that stay on screen too long or follow a long silence are flagged for you to check before publishing.</p>
   </div>
 
   <div class="cta-row">
     <a class="btn btn-primary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest">Download VoxScribe (free)</a>
     <a class="btn btn-secondary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">View source on GitHub</a>
   </div>
-  <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/free-voice-dictation-windows">Free Voice Dictation Guide</a>, <a href="/dictate-into-any-app-windows">Dictate Into Any App Guide</a>, <a href="/windows-voice-typing-alternative">Offline Alternative to Windows Voice Typing</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing for Windows</a>, <a href="/voice-dictation-for-ai-prompts">Dictate AI Prompts</a>, <a href="/voice-typing-for-wrist-pain-rsi">Voice Typing for Wrist Pain</a>, <a href="/free-offline-voice-typing-android">Android Voice Typing</a>, <a href="/offline-voice-typing-android-no-cloud">Android Voice Typing Without the Cloud</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>, <a href="/windows-security-warning">Windows Security Warning Explained</a>.</p>
+  <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/tutorial">VoxScribe Tutorial</a>, <a href="/free-voice-dictation-windows">Free Voice Dictation Guide</a>, <a href="/dictate-into-any-app-windows">Dictate Into Any App Guide</a>, <a href="/windows-voice-typing-alternative">Offline Alternative to Windows Voice Typing</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing for Windows</a>, <a href="/voice-dictation-for-ai-prompts">Dictate AI Prompts</a>, <a href="/voice-typing-for-wrist-pain-rsi">Voice Typing for Wrist Pain</a>, <a href="/free-offline-voice-typing-android">Android Voice Typing</a>, <a href="/offline-voice-typing-android-no-cloud">Android Voice Typing Without the Cloud</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>, <a href="/windows-security-warning">Windows Security Warning Explained</a>.</p>
   <p style="margin-top:20px;font-size:14px;color:var(--text-muted);"><a href="/">Home</a> &middot; <a href="/free-offline-voice-typing-android">Android</a> &middot; <a href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">GitHub</a> &middot; <a href="/privacy">Privacy</a> &middot; This site uses Google Analytics, see the <a href="/privacy">privacy policy</a>.</p>
 </div>
 <script src="/assets/events.js" defer></script>

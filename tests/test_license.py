@@ -174,6 +174,15 @@ def test_activate_online_success():
         assert message == "activated"
 
 
+def test_activate_online_sends_our_own_user_agent():
+    # Cloudflare blocks urllib's default "Python-urllib/3.x" with a 403 (issue 7).
+    fake_response = _fake_response({"ok": True, "message": "activated"})
+    with patch("core.license.verify_license_key", return_value=True),          patch("core.license.urllib.request.urlopen", return_value=fake_response) as mock_urlopen:
+        activate_online("ANYTHING")
+    request = mock_urlopen.call_args[0][0]
+    assert request.get_header("User-agent") == "VoxScribe"
+
+
 def test_activate_online_reports_server_rejection():
     with patch("core.license.verify_license_key", return_value=True), \
          patch(

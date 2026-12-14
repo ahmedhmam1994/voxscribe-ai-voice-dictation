@@ -43,7 +43,7 @@
     {
       "@type": "Question",
       "name": "Is there a truly free voice dictation app for Windows?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. VoxScribe is free and open source (MIT license), with no subscription, paid tier, or account requirement for its core dictation feature. It transcribes speech locally using faster-whisper rather than a paid cloud API." }
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. VoxScribe is free and open source (MIT license), with no subscription and no account, and core dictation is never locked behind the optional one-time Pro upgrade. It transcribes speech locally using faster-whisper rather than a paid cloud API." }
     },
     {
       "@type": "Question",
@@ -86,7 +86,7 @@
 
   <h2>Why local (offline) transcription matters</h2>
   <p>Cloud dictation tools send a recording of your voice to a remote server every time you use them. That's not inherently unsafe, but it does mean your voice data leaves your device, and the app stops working entirely if you lose your internet connection or the vendor's servers have an outage.</p>
-  <p>VoxScribe takes a different approach: it runs <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener">faster-whisper</a>, an efficient implementation of OpenAI's Whisper speech-recognition model, directly on your own CPU. No account, no API key, no per-minute cost. The only thing that touches the network is a one-time model download on first launch.</p>
+  <p>VoxScribe takes a different approach: it runs <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener">faster-whisper</a>, an efficient implementation of OpenAI's Whisper speech-recognition model, directly on your own CPU. No account, no API key, no per-minute cost. Your audio never goes over the network. The speech model downloads once on first launch, and the <a href="/privacy-at-a-glance">privacy summary</a> lists every other connection, such as the update check.</p>
 
   <div class="table-scroll">
     <table>
@@ -112,7 +112,7 @@
   <h2>Frequently asked questions</h2>
   <div class="faq-item">
     <h3>Is there a truly free voice dictation app for Windows?</h3>
-    <p>Yes. VoxScribe is free and open source (MIT license), with no subscription, paid tier, or account requirement for its core dictation feature. It transcribes speech locally using faster-whisper rather than a paid cloud API.</p>
+    <p>Yes. VoxScribe is free and open source (MIT license), with no subscription and no account, and core dictation is never locked behind the optional one-time Pro upgrade. It transcribes speech locally using faster-whisper rather than a paid cloud API.</p>
   </div>
   <div class="faq-item">
     <h3>Does free voice dictation software send my audio to the cloud?</h3>
@@ -127,7 +127,7 @@
     <a class="btn btn-primary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest">Download VoxScribe (free)</a>
     <a class="btn btn-secondary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">View source on GitHub</a>
   </div>
-  <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/dictate-into-any-app-windows">Dictate Into Any App Guide</a>, <a href="/windows-voice-typing-alternative">Offline Alternative to Windows Voice Typing</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing for Windows</a>, <a href="/free-srt-subtitle-generator-windows">Free .srt Subtitle Generator</a>, <a href="/voice-dictation-for-ai-prompts">Dictate AI Prompts</a>, <a href="/voice-typing-for-wrist-pain-rsi">Voice Typing for Wrist Pain</a>, <a href="/free-offline-voice-typing-android">Android Voice Typing</a>, <a href="/offline-voice-typing-android-no-cloud">Android Voice Typing Without the Cloud</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>, <a href="/windows-security-warning">Windows Security Warning Explained</a>.</p>
+  <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/tutorial">VoxScribe Tutorial</a>, <a href="/dictate-into-any-app-windows">Dictate Into Any App Guide</a>, <a href="/windows-voice-typing-alternative">Offline Alternative to Windows Voice Typing</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing for Windows</a>, <a href="/free-srt-subtitle-generator-windows">Free .srt Subtitle Generator</a>, <a href="/voice-dictation-for-ai-prompts">Dictate AI Prompts</a>, <a href="/voice-typing-for-wrist-pain-rsi">Voice Typing for Wrist Pain</a>, <a href="/free-offline-voice-typing-android">Android Voice Typing</a>, <a href="/offline-voice-typing-android-no-cloud">Android Voice Typing Without the Cloud</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>, <a href="/windows-security-warning">Windows Security Warning Explained</a>.</p>
   <p style="margin-top:20px;font-size:14px;color:var(--text-muted);"><a href="/">Home</a> &middot; <a href="/free-offline-voice-typing-android">Android</a> &middot; <a href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">GitHub</a> &middot; <a href="/privacy">Privacy</a> &middot; This site uses Google Analytics, see the <a href="/privacy">privacy policy</a>.</p>
 </div>
 <script src="/assets/events.js" defer></script>

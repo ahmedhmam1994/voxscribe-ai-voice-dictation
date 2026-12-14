@@ -6,6 +6,7 @@ from core.replacements import (
     add_rule,
     apply_replacements,
     clean_selection,
+    is_risky,
     parse_replacements_text,
 )
 
@@ -100,3 +101,18 @@ def test_add_replacement_saves_only_when_something_changed(monkeypatch):
     assert add_replacement("keep", "me") == "unchanged"
     assert add_replacement("noon", "noon") == "invalid"
     assert len(saved) == 1
+
+
+def test_a_split_word_and_a_joined_word_are_fixed():
+    assert apply_replacements("it was man fully done", [("man fully", "mainfully")]) == (
+        "it was mainfully done"
+    )
+    assert apply_replacements("ask alot today", [("alot", "a lot")]) == "ask a lot today"
+
+
+def test_risky_fix_is_one_everyday_word():
+    assert is_risky("man", "mainfully")
+    assert is_risky("Man,", "mainfully")
+    assert not is_risky("man fully", "mainfully")
+    assert not is_risky("shivon", "Siobhan")
+    assert not is_risky("man", "")

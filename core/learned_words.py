@@ -120,6 +120,12 @@ def find_fix(
         return None
     if heard_lower == fixed_lower:
         return Fix(heard, fixed)
+    # "mishearing" to "mishearingof": the next word typed before its space
+    # (or read mid-typing), not a fix of this one.
+    for longer, shorter in ((fixed_lower, heard_lower), (heard_lower, fixed_lower)):
+        rest = longer[len(shorter):]
+        if longer.startswith(shorter) and len(rest) >= 2 and rest in common:
+            return None
     same_start = heard_lower[0] == fixed_lower[0] or _soft(heard_lower[0], fixed_lower[0])
     ratio = difflib.SequenceMatcher(None, heard_lower, fixed_lower).ratio()
     if not same_start or ratio < MIN_RATIO:

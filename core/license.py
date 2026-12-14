@@ -230,7 +230,10 @@ def _post_activation(body: dict, timeout: float) -> tuple[bool, str]:
     request = urllib.request.Request(
         ACTIVATION_ENDPOINT,
         data=payload,
-        headers={"Content-Type": "application/json"},
+        # Our own name, never urllib's default "Python-urllib/3.x": Cloudflare's
+        # browser check blocks that one with a 403 before the request reaches the
+        # activation function (seen on GitHub issue 7, Dec 2026).
+        headers={"Content-Type": "application/json", "User-Agent": "VoxScribe"},
         method="POST",
     )
     try:

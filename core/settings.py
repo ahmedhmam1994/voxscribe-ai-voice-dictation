@@ -166,6 +166,7 @@ AVAILABLE_LANGUAGES: list[tuple[str | None, str]] = [
     ("el", "Greek"),
     ("he", "Hebrew"),
     ("cs", "Czech"),
+    ("hr", "Croatian"),
     ("ro", "Romanian"),
     ("hu", "Hungarian"),
     ("fi", "Finnish"),

@@ -76,6 +76,17 @@ def clean_selection(text: str) -> str:
     return re.sub(r"^\W+|\W+$", "", collapsed)
 
 
+def is_risky(heard: str, replacement: str) -> bool:
+    """One everyday word swapped for something else: "man" -> "mainfully"
+    would change every "man" ever said. The person is told before saving."""
+    from core import learned_words
+
+    word = clean_selection(heard).lower()
+    if not word or " " in word or not replacement.strip():
+        return False
+    return learned_words.is_common(word, learned_words.common_words())
+
+
 def add_rule(
     pairs: list[tuple[str, str]], heard: str, replacement: str
 ) -> tuple[list[tuple[str, str]], str]:

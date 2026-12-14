@@ -129,6 +129,23 @@ def test_spoken_dates_are_read_with_the_month_named():
     assert ff.parse_date("the twenty first of June 2001") == (2001, 6, 21)
     assert ff.parse_date("2nd Jan 2001") == (2001, 1, 2)
     assert ff.parse_date("5/3/1990") is None
+
+
+def test_parse_date_with_the_year_in_words():
+    assert ff.parse_date("may twenty fourth nineteen ninety four") == (1994, 5, 24)
+    assert ff.parse_date("may twenty five nineteen ninety four") == (1994, 5, 25)
+    assert ff.parse_date("the fifth of march two thousand and one") == (2001, 3, 5)
+    assert ff.parse_date("march third twenty twenty four") == (2024, 3, 3)
+    assert ff.parse_date("july eleventh nineteen oh five") == (1905, 7, 11)
+    assert ff.parse_date("june nineteen nineteen eighty") == (1980, 6, 19)
+    assert ff.parse_date("may twenty twenty twenty") == (2020, 5, 20)
+    assert ff.parse_date("august twelve two thousand ten") == (2010, 8, 12)
+    assert ff.format_date("may twenty fourth nineteen ninety four", "MDY") == "05241994"
+
+
+def test_parse_date_without_a_year_in_words_stays_unread():
+    assert ff.parse_date("may twenty twenty four") is None
+    assert ff.parse_date("may twenty five one hundred") is None
     assert ff.parse_date("next Tuesday") is None
 
 

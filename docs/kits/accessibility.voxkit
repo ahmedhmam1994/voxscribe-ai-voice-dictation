@@ -1,0 +1,14 @@
+{
+  "voxkit": 1,
+  "name": "Easy hands",
+  "about": "For hands that tire or can't hold a key down. Press the key once to start and once to stop, hear each dictation read back, and get a sound when recording starts and stops.",
+  "settings": {
+    "talk_mode": "toggle",
+    "read_back": true,
+    "sound": true,
+    "cleanup": true,
+    "voice_commands": true
+  },
+  "add_packs": [],
+  "add_words": []
+}

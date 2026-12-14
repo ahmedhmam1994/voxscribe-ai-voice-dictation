@@ -122,7 +122,13 @@ def hearing_plan(
 
 
 def language_name(code: str | None) -> str:
-    return LANGUAGE_NAMES.get(code or "", code or "the language spoken")
+    key = code or ""
+    fallback = _SOURCE_ONLY_NAMES.get(key, code or "the language spoken")
+    return LANGUAGE_NAMES.get(key, fallback)
+
+
+# Languages you can dictate in but not (yet) pick as a Translate target.
+_SOURCE_ONLY_NAMES = {"hr": "Croatian"}
 
 
 def build_messages(

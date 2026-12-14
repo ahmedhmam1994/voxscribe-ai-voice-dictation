@@ -1,0 +1,15 @@
+{
+  "voxkit": 1,
+  "name": "Nurse notes",
+  "about": "For nurses and carers writing notes and handovers. Drug names and doses come out right, common chart abbreviations are spelled the way you write them, and Offline mode keeps everything on this PC.",
+  "settings": {
+    "mode": "notes",
+    "cleanup": true,
+    "voice_commands": true,
+    "spoken_formats": true,
+    "smart": true,
+    "offline": true
+  },
+  "add_packs": ["medical"],
+  "add_words": ["SBAR", "PRN", "NPO", "MAR", "BID", "TID", "QID", "SpO2"]
+}

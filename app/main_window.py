@@ -9,6 +9,7 @@ pattern proven out in test_ptt_visual.py.
 
 from __future__ import annotations
 
+import ctypes
 import html
 import os
 import threading
@@ -26,6 +27,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
+    QPointF,
     QPropertyAnimation,
     QSequentialAnimationGroup,
     QSize,
@@ -40,6 +42,7 @@ from PySide6.QtGui import (
     QIcon,
     QKeySequence,
     QPainter,
+    QPen,
     QPixmap,
     QShortcut,
     QTextCursor,
@@ -52,7 +55,9 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QGraphicsDropShadowEffect,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -66,6 +71,7 @@ from PySide6.QtWidgets import (
     QProgressDialog,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QSystemTrayIcon,
@@ -111,6 +117,7 @@ from core import (
     hands_free,
     history,
     inbox,
+    kits,
     learned_words,
     library,
     link_import,
@@ -299,6 +306,14 @@ def _icon_translate(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
     return _load_svg_icon("languages", size, color)
 
 
+def _icon_kits(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
+    return _load_svg_icon("package", size, color)
+
+
+def _icon_features(size: int = 18, color: str = TEXT_MUTED) -> QIcon:
+    return _load_svg_icon("layout-grid", size, color)
+
+
 class _StatusDot(QWidget):
     """Small solid-color circle used inside the status pill."""
 
@@ -321,12 +336,23 @@ class _StatusDot(QWidget):
 
 # Sidebar pages, in the order they sit in the page stack.
 PAGE_DICTATION = 0
+# What each choice in the Dictation page's Mode list does, in one line.
+MODE_HINTS = {
+    "auto": "Automatic: Email in Outlook, Chat in WhatsApp and Slack, Notes in Word",
+    "default": "Default mode: your settings as they are",
+    "chat": "Chat mode: no full stop after a one-line message",
+    "email": "Email mode: full sentences with punctuation",
+    "code": "Code mode: code dictation",
+    "notes": "Notes mode: tidy text, nothing rewritten",
+}
 PAGE_FILES = 1
 PAGE_INSIGHTS = 2
 PAGE_WORDS = 3
 PAGE_LIBRARY = 4
 PAGE_ASSISTANT = 5
 PAGE_TRANSLATE = 6
+PAGE_KITS = 7
+PAGE_FEATURES = 8
 
 
 class StatusPill(QWidget):
@@ -346,8 +372,10 @@ class StatusPill(QWidget):
         self._label = QLabel("Loading model...")
         self._label.setObjectName("statusPillLabel")
         layout.addWidget(self._label)
+        self.kind = "loading"
 
     def set_status(self, text: str, kind: str) -> None:
+        self.kind = kind
         color = STATUS_COLORS.get(kind, STATUS_COLORS["ready"])
         self._dot.set_color(color)
         self._label.setText(text)
@@ -457,7 +485,7 @@ QLabel#transcriptCaption {{
 
 QLabel#hotkeyHint {{
     font-size: 11px;
-    color: {TEXT_FAINT};
+    color: {TEXT_MUTED};
 }}
 QLabel#hotkeyHintError {{
     font-size: 11px;
@@ -519,6 +547,55 @@ QPushButton#secondaryButton:disabled {{
     color: {TEXT_FAINT};
     background: {BG_WINDOW};
     border: 1px solid {BORDER_SOFT};
+}}
+QPushButton#featureCard, QFrame#featureRow {{
+    background: {BG_CARD};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 0px;
+}}
+QPushButton#featureCard:hover, QPushButton#featureCard:focus {{
+    background: {BG_CARD_HOVER};
+    border: 1px solid {ACCENT};
+}}
+QLabel#featureTitle {{
+    font-size: 13px;
+    font-weight: 600;
+}}
+QLabel#featureText {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+}}
+QLabel#featureTag {{
+    color: {theme.hx("#f0a54a")};
+    font-size: 11px;
+    font-weight: 600;
+}}
+QLabel#featureTag[free="true"] {{
+    color: {ACCENT};
+}}
+QPushButton#featureButton {{
+    background: {BG_CARD};
+    color: {TEXT_PRIMARY};
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+    padding: 3px 6px;
+}}
+QPushButton#featureButton:hover, QPushButton#featureButton:focus {{
+    background: {BG_CARD_HOVER};
+    border: 1px solid {ACCENT};
+}}
+QPushButton#featureLink {{
+    background: transparent;
+    color: {ACCENT};
+    font-size: 12px;
+    border: none;
+    padding: 2px 0px;
+}}
+QPushButton#featureLink:hover, QPushButton#featureLink:focus {{
+    text-decoration: underline;
 }}
 QPushButton#meetingButton {{
     background: {BG_CARD};
@@ -722,7 +799,7 @@ QWidget#historyItem:hover {{
     background: {BG_CARD};
 }}
 QLabel#historyTime {{
-    color: {TEXT_FAINT};
+    color: {TEXT_MUTED};
     font-size: 11px;
 }}
 QLabel#historyText {{
@@ -730,7 +807,7 @@ QLabel#historyText {{
     font-size: 12px;
 }}
 QLabel#historyEmpty {{
-    color: {TEXT_FAINT};
+    color: {TEXT_MUTED};
     font-size: 12px;
     padding: 8px;
 }}
@@ -840,6 +917,99 @@ def _ask_text(parent, title: str, label: str, text: str = "") -> tuple[str, bool
     return dialog.textValue(), accepted
 
 
+def _ask_fix(parent, heard: str) -> tuple[str, str] | None:  # noqa: ANN001
+    """What VoxScribe typed and what it should type, each one word or several,
+    so a word split in two ("man fully") is fixed as easily as a misspelling."""
+    dialog = QDialog(parent)
+    dialog.setStyleSheet(SETTINGS_DIALOG_STYLESHEET)
+    dialog.setWindowTitle("Fix a word")
+    dialog.setMinimumWidth(460)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(24, 20, 24, 20)
+    layout.setSpacing(8)
+
+    def _field(caption: str, text: str, example: str) -> QLineEdit:
+        label = QLabel(caption)
+        layout.addWidget(label)
+        edit = QLineEdit(text)
+        edit.setPlaceholderText(example)
+        label.setBuddy(edit)
+        layout.addWidget(edit)
+        layout.addSpacing(6)
+        return edit
+
+    heard_edit = _field("VoxScribe typed", heard, "for example: vox scribe")
+    fixed_edit = _field("It should be", "", "for example: VoxScribe")
+    hint = QLabel()
+    hint.setTextFormat(Qt.PlainText)
+    hint.setWordWrap(True)
+    hint.setMinimumHeight(52)
+    hint.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+    layout.addWidget(hint)
+    buttons = QHBoxLayout()
+    buttons.addStretch(1)
+    cancel_button = QPushButton("Cancel")
+    cancel_button.setObjectName("secondaryButton")
+    cancel_button.setAutoDefault(False)
+    cancel_button.clicked.connect(dialog.reject)
+    buttons.addWidget(cancel_button)
+    save_button = QPushButton("Always fix this")
+    save_button.setObjectName("primaryOutlineButton")
+    save_button.setDefault(True)
+    save_button.clicked.connect(dialog.accept)
+    buttons.addWidget(save_button)
+    layout.addLayout(buttons)
+
+    def _check() -> None:
+        wrong = replacements.clean_selection(heard_edit.text())
+        right = fixed_edit.text().strip()
+        save_button.setEnabled(bool(wrong and right and wrong != right))
+        if replacements.is_risky(wrong, right):
+            hint.setText(
+                f'"{wrong}" is an everyday word, and VoxScribe would change it '
+                "every time you say it. Add the word before or after it to both boxes."
+            )
+            hint.setStyleSheet("color: #f5b454;")
+        else:
+            hint.setText(
+                "One word or several. VoxScribe makes this fix for you from your next "
+                "dictation on. Change or remove it in Settings, Text, Word replacements."
+            )
+            hint.setStyleSheet(f"color: {TEXT_MUTED};")
+
+    heard_edit.textChanged.connect(_check)
+    fixed_edit.textChanged.connect(_check)
+    _check()
+    (fixed_edit if heard else heard_edit).setFocus()
+    if dialog.exec() != QDialog.Accepted:
+        return None
+    return replacements.clean_selection(heard_edit.text()), fixed_edit.text().strip()
+
+
+def _ask_yes(parent, title: str, text: str) -> bool:  # noqa: ANN001
+    """A Yes/No question in the app's own colours (the plain QMessageBox.question
+    left white text on a white box inside the main window)."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setStyleSheet(MESSAGE_BOX_STYLESHEET)
+    yes = box.addButton("Yes", QMessageBox.YesRole)
+    box.addButton("No", QMessageBox.NoRole)
+    box.setDefaultButton(yes)
+    box.exec()
+    return box.clickedButton() is yes
+
+
+def _tell(parent, title: str, text: str) -> None:  # noqa: ANN001
+    """An OK-only message in the app's own colours."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setStyleSheet(MESSAGE_BOX_STYLESHEET)
+    box.addButton("OK", QMessageBox.AcceptRole)
+    box.exec()
+
+
 # The Assistant and Translate pages sit in the main window but use the same
 # dropdowns and text boxes as Settings.
 FEATURE_PAGE_STYLESHEET = f"""
@@ -853,6 +1023,10 @@ QComboBox {{
 }}
 QComboBox:hover {{
     border: 1px solid {ACCENT};
+}}
+QComboBox#settingsCombo::drop-down {{
+    border: none;
+    width: 24px;
 }}
 QComboBox QAbstractItemView {{
     background: {BG_CARD};
@@ -888,10 +1062,6 @@ QLabel#settingsPageTitle {{
     font-size: 20px;
     font-weight: 700;
 }}
-QLabel#settingsPageSubtitle {{
-    color: {TEXT_FAINT};
-    font-size: 12px;
-}}
 QLabel {{
     color: {TEXT_PRIMARY};
     font-size: 13px;
@@ -912,6 +1082,10 @@ QComboBox {{
 QComboBox:hover {{
     border: 1px solid {ACCENT};
 }}
+QComboBox#settingsCombo::drop-down {{
+    border: none;
+    width: 24px;
+}}
 QComboBox QAbstractItemView {{
     background: {BG_CARD};
     color: {TEXT_PRIMARY};
@@ -924,6 +1098,9 @@ QCheckBox {{
     color: {TEXT_PRIMARY};
     font-size: 13px;
     spacing: 8px;
+}}
+QCheckBox:disabled {{
+    color: {TEXT_MUTED};
 }}
 QCheckBox::indicator {{
     width: 16px;
@@ -973,9 +1150,55 @@ QTextEdit {{
 QTextEdit:focus {{
     border: 1px solid {ACCENT};
 }}
-QLabel#settingsHint {{
-    color: {TEXT_FAINT};
+QFrame#settingsRow {{
+    border: none;
+    border-bottom: 1px solid {BORDER_SOFT};
+}}
+QLabel#settingsRowName {{
+    color: {TEXT_PRIMARY};
+    font-size: 13px;
+}}
+QLabel#settingsState {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+}}
+QLabel#settingsHelp {{
+    color: {TEXT_MUTED};
+    background: {BG_CARD};
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+}}
+QPushButton#settingsFoldHead {{
+    color: {TEXT_PRIMARY};
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font-size: 13px;
+    text-align: left;
+    padding: 0px;
+}}
+QPushButton#settingsFoldHead:hover {{
+    color: {ACCENT};
+}}
+QPushButton#settingsFoldHead:focus, QPushButton#settingsHelpButton:focus {{
+    border: 1px solid {ACCENT};
+}}
+QPushButton#settingsHelpButton {{
+    color: {TEXT_MUTED};
+    background: transparent;
+    border: 1px solid {BORDER};
+    border-radius: 11px;
     font-size: 11px;
+    padding: 0px;
+}}
+QPushButton#settingsHelpButton:hover, QPushButton#settingsHelpButton:checked {{
+    color: {ACCENT};
+    border: 1px solid {ACCENT};
+}}
+QLabel#settingsHint {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
 }}
 QLabel#settingsUnsaved {{
     color: #f0b44c;
@@ -1115,12 +1338,215 @@ class _NoWheelComboBox(QComboBox):
         event.ignore()
 
 
+class _SettingsComboBox(_NoWheelComboBox):
+    """The lists in Settings, with a drawn arrow. Windows' own arrow comes with
+    a dark corner line that stands out in the light theme."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("settingsCombo")
+
+    def paintEvent(self, event) -> None:  # noqa: N802, ANN001
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor(TEXT_MUTED))
+        pen.setWidthF(1.6)
+        painter.setPen(pen)
+        x, y = self.width() - 18, self.height() / 2 - 2
+        painter.drawPolyline([QPointF(x, y), QPointF(x + 4.5, y + 4.5), QPointF(x + 9, y)])
+        painter.end()
+
+
 class _NoWheelSpinBox(QSpinBox):
     """Same reason as _NoWheelComboBox: scrolling the Settings page must not
     change a number box it happens to pass over."""
 
     def wheelEvent(self, event) -> None:  # noqa: N802, ANN001
         event.ignore()
+
+
+class _FeatureCard(QPushButton):
+    """A card on the first screen that names one feature. The whole card is the
+    button, so it works with Tab and Space as well as the mouse."""
+
+    def __init__(self, icon: QIcon, title: str, text: str, tag: QLabel) -> None:
+        super().__init__()
+        self.setObjectName("featureCard")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(14, 11, 14, 11)
+        column.setSpacing(4)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        picture = QLabel()
+        picture.setPixmap(icon.pixmap(18, 18))
+        picture.setFixedWidth(20)
+        line.addWidget(picture)
+        name = QLabel(title)
+        name.setObjectName("featureTitle")
+        name.setWordWrap(True)
+        line.addWidget(name, stretch=1)
+        column.addLayout(line)
+        what = QLabel(text)
+        what.setObjectName("featureText")
+        what.setWordWrap(True)
+        column.addWidget(what)
+        column.addStretch(1)
+        column.addWidget(tag)
+        for label in (picture, name, what, tag):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    # A button sizes itself by its own text; this one by what is inside it. The
+    # text wraps, so the height follows the width the card really gets.
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.layout().sizeHint().width(), self.minimumHeight())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.layout().minimumSize().width(), self.minimumHeight())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802, ANN001
+        super().resizeEvent(event)
+        # After this layout pass: changing the height inside it leaves the
+        # labels where the old height put them.
+        QTimer.singleShot(0, self._fit_height)
+
+    def _fit_height(self) -> None:
+        needed = self.layout().heightForWidth(self.width())
+        if needed != self.minimumHeight():
+            self.setMinimumHeight(needed)
+
+
+class _SettingsRow(QFrame):
+    """One line in Settings: a name or checkbox, its control, and a "?" that
+    opens the explanation under it."""
+
+    HELP_SIZE = 22
+
+    def __init__(
+        self,
+        left: str | QWidget,
+        right: QWidget | None = None,
+        help_label: QLabel | str | None = None,
+        *,
+        below: tuple = (),
+        old_names: str = "",
+        line_up: bool = True,
+    ) -> None:
+        super().__init__()
+        self.setObjectName("settingsRow")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 7, 4, 8)
+        column.setSpacing(8)
+        line = QHBoxLayout()
+        line.setSpacing(12)
+        column.addLayout(line)
+        if isinstance(left, str):
+            name = left
+            left = QLabel(name)
+            left.setObjectName("settingsRowName")
+            left.setWordWrap(True)
+        else:
+            name = left.text()
+        if old_names:
+            left.setProperty("oldName", old_names)
+        left.setMinimumHeight(34)
+        line.addWidget(left, stretch=1)
+        if right is not None:
+            line.addWidget(right)
+            if not right.accessibleName() and not isinstance(right, QPushButton):
+                right.setAccessibleName(name)
+        self.help_button: QPushButton | None = None
+        self.help_label: QLabel | None = None
+        if help_label is not None:
+            if isinstance(help_label, str):
+                help_label = QLabel(help_label)
+                help_label.setWordWrap(True)
+            help_label.setObjectName("settingsHelp")
+            help_label.hide()
+            button = QPushButton("?")
+            button.setObjectName("settingsHelpButton")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFixedSize(self.HELP_SIZE, self.HELP_SIZE)
+            button.setToolTip("What is this?")
+            button.setAccessibleName(f"What is this: {name}")
+            button.toggled.connect(help_label.setVisible)
+            line.addWidget(button)
+            self.help_button, self.help_label = button, help_label
+        elif right is not None and line_up:
+            # Keeps the controls in one column with the rows that have a "?".
+            line.addSpacing(self.HELP_SIZE + line.spacing())
+        for widget in below:
+            column.addWidget(widget)
+        if self.help_label is not None:
+            column.addWidget(self.help_label)
+
+
+class _SettingsFold(QFrame):
+    """A closed line in Settings that shows its state, such as "None yet", and
+    opens the controls under it."""
+
+    def __init__(self, title: str, items: tuple, old_names: str = "") -> None:
+        super().__init__()
+        self.setObjectName("settingsRow")
+        self.title = title
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 7, 4, 8)
+        column.setSpacing(4)
+        self.head = QPushButton()
+        self.head.setObjectName("settingsFoldHead")
+        self.head.setCheckable(True)
+        self.head.setCursor(Qt.PointingHandCursor)
+        self.head.setMinimumHeight(34)
+        self.head.setAccessibleName(title)
+        if old_names:
+            self.head.setProperty("oldName", old_names)
+        self.state = QLabel("")
+        self.state.setObjectName("settingsState")
+        self.state.setAttribute(Qt.WA_TransparentForMouseEvents)
+        inside = QHBoxLayout(self.head)
+        inside.setContentsMargins(0, 0, 4, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.state)
+        column.addWidget(self.head)
+        self.body = QWidget()
+        inner = QVBoxLayout(self.body)
+        inner.setContentsMargins(18, 4, 0, 8)
+        inner.setSpacing(10)
+        for item in items:
+            if isinstance(item, QWidget):
+                inner.addWidget(item)
+            else:
+                inner.addLayout(item)
+        column.addWidget(self.body)
+        self.head.toggled.connect(self._show_body)
+        self._show_body(False)
+
+    def _show_body(self, is_open: bool) -> None:
+        self.body.setVisible(is_open)
+        self.head.setText(("▾  " if is_open else "▸  ") + self.title)
+
+    def set_state(self, text: str) -> None:
+        self.state.setText(text)
+        self.head.setAccessibleDescription(text)
+
+
+class _SettingsPage:
+    """Adds rows to one section of Settings, above the stretch at its end."""
+
+    def __init__(self, layout: QVBoxLayout) -> None:
+        self._layout = layout
+
+    def add(self, widget: QWidget) -> QWidget:
+        self._layout.insertWidget(self._layout.count() - 1, widget)
+        return widget
+
+    def gap(self) -> None:
+        self._layout.insertSpacing(self._layout.count() - 1, 18)
 
 
 class ModelLoaderThread(QThread):
@@ -1720,10 +2146,12 @@ class MainWindow(QMainWindow):
         _add_nav("My words", _icon_words(17, TEXT_MUTED), PAGE_WORDS)
         _add_nav("Assistant", _icon_assistant(17, TEXT_MUTED), PAGE_ASSISTANT)
         _add_nav("Translate", _icon_translate(17, TEXT_MUTED), PAGE_TRANSLATE)
+        _add_nav("Kits", _icon_kits(17, TEXT_MUTED), PAGE_KITS)
         _add_nav("Insights", _icon_insights(17, TEXT_MUTED), PAGE_INSIGHTS)
 
         sidebar_layout.addStretch(1)
 
+        _add_nav("Features", _icon_features(17, TEXT_MUTED), PAGE_FEATURES)
         settings_nav_button = QPushButton("  Settings")
         settings_nav_button.setObjectName("sidebarNavButton")
         settings_nav_button.setIcon(_icon_settings(17, TEXT_MUTED))
@@ -1809,7 +2237,7 @@ class MainWindow(QMainWindow):
         hero_title.setObjectName("heroTitle")
         hero_text.addWidget(hero_title)
         hero_subtitle = QLabel(
-            "Speak, release, and it's typed straight into whatever you're focused on."
+            "Let go, and your words are typed where your cursor is."
         )
         hero_subtitle.setObjectName("heroSubtitle")
         hero_text.addWidget(hero_subtitle)
@@ -1915,13 +2343,25 @@ class MainWindow(QMainWindow):
 
         self._hotkey_badge = QLabel()
         self._hotkey_badge.setObjectName("keyBadge")
-        hint_row.addWidget(self._hotkey_badge)
+        hint_row.addWidget(self._hotkey_badge, alignment=Qt.AlignVCenter)
 
         self._hotkey_hint_suffix = QLabel()
         self._hotkey_hint_suffix.setObjectName("hotkeyHint")
         self._hotkey_hint_suffix.setWordWrap(True)
         hint_row.addWidget(self._hotkey_hint_suffix, stretch=1)
 
+        # The dictation mode, in reach: the same setting as Settings, Text.
+        mode_caption = QLabel("Mode")
+        mode_caption.setObjectName("hotkeyHint")
+        hint_row.addSpacing(10)
+        hint_row.addWidget(mode_caption)
+        self.mode_box = _SettingsComboBox()
+        self.mode_box.setStyleSheet(FEATURE_PAGE_STYLESHEET)
+        self.mode_box.setFixedWidth(250)
+        self.mode_box.setAccessibleName("Dictation mode")
+        self.mode_box.activated.connect(self._on_mode_picked)
+        hint_row.addWidget(self.mode_box)
+        self._refresh_mode_box()
 
         layout.addLayout(hint_row)
 
@@ -1982,7 +2422,13 @@ class MainWindow(QMainWindow):
             "Everything stays on this PC."
         )
         self.meeting_button.clicked.connect(self._toggle_meeting)
-        layout.addWidget(self.meeting_button)
+        meeting_box = QVBoxLayout()
+        meeting_box.setSpacing(4)
+        meeting_box.addWidget(self.meeting_button)
+        meeting_box.addWidget(
+            self._page_hint("Get written notes from a call.")
+        )
+        layout.addLayout(meeting_box)
 
         self.hands_free_button = QPushButton("Start hands-free")
         self.hands_free_button.setObjectName("meetingButton")
@@ -1994,7 +2440,13 @@ class MainWindow(QMainWindow):
             'Say "stop listening" or press the dictation key to end. Pro.'
         )
         self.hands_free_button.clicked.connect(self._toggle_hands_free)
-        layout.addWidget(self.hands_free_button)
+        hands_free_box = QVBoxLayout()
+        hands_free_box.setSpacing(4)
+        hands_free_box.addWidget(self.hands_free_button)
+        hands_free_box.addWidget(
+            self._page_hint("Talk without holding a key. Pro.")
+        )
+        layout.addLayout(hands_free_box)
 
         options_row = QHBoxLayout()
         options_row.setSpacing(24)
@@ -2150,6 +2602,18 @@ class MainWindow(QMainWindow):
         transcript_header.addStretch(1)
         button_row = transcript_header
 
+        # Always on: a word can be typed in even when the transcript is empty.
+        self.fix_word_button = QPushButton("Fix a word")
+        self.fix_word_button.setObjectName("secondaryButton")
+        self.fix_word_button.setFixedHeight(32)
+        self.fix_word_button.setCursor(Qt.PointingHandCursor)
+        self.fix_word_button.setToolTip(
+            "Tell VoxScribe what it should have typed, and it gets it right from then on. "
+            "Select the wrong words in the transcript first to fill them in."
+        )
+        self.fix_word_button.clicked.connect(self._fix_selected_word)
+        button_row.addWidget(self.fix_word_button)
+
         self.save_button = QPushButton("Save Transcript")
         self.save_button.setObjectName("primaryOutlineButton")
         self.save_button.setEnabled(False)
@@ -2193,15 +2657,15 @@ class MainWindow(QMainWindow):
             self._transcript_context_menu
         )
         self.transcript_area.setFrameShape(QTextEdit.NoFrame)
-        self.transcript_area.setPlaceholderText(
-            "Click Start Recording, speak, then click Stop Recording. "
-            "Your transcribed text will appear here. To transcribe files or links, "
-            "open Files on the left."
-        )
+        self.transcript_area.setPlaceholderText("Your words appear here.")
         self.transcript_area.setAcceptDrops(False)
         self.transcript_area.setMinimumHeight(150)
         self.transcript_area.textChanged.connect(self._update_save_button)
         layout.addWidget(self.transcript_area, stretch=1)
+        self._feature_tags: list[tuple[QLabel, str]] = []
+        self._feature_cards = self._build_feature_cards()
+        layout.addWidget(self._feature_cards)
+        self._show_feature_cards(True)
 
         layout.addSpacing(6)
 
@@ -2325,6 +2789,8 @@ class MainWindow(QMainWindow):
         self._build_library_page()
         self._build_assistant_page()
         self._build_translate_page()
+        self._build_kits_page()
+        self._build_features_page()
         # "Keep for" is checked at every start, so old items go even when the
         # app runs for days without the Library being opened.
         library.apply_retention()
@@ -2584,8 +3050,7 @@ class MainWindow(QMainWindow):
             self._hotkey_badge.setText(self._hotkey.upper())
             self._hotkey_hint_suffix.setObjectName("hotkeyHint")
             self._hotkey_hint_suffix.setText(
-                "anywhere to talk, release to stop. Text is typed directly "
-                "into whatever you're focused on."
+                "in any app to talk"
             )
         self._hotkey_hint_suffix.style().unpolish(self._hotkey_hint_suffix)
         self._hotkey_hint_suffix.style().polish(self._hotkey_hint_suffix)
@@ -2599,7 +3064,7 @@ class MainWindow(QMainWindow):
         adjust policy below caps how much the closed box's *own* width
         counts toward its size hint -- the dropdown popup still shows full,
         untruncated item text regardless."""
-        combo = _NoWheelComboBox()
+        combo = _SettingsComboBox()
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(20)
         combo.setMinimumHeight(36)
@@ -2645,10 +3110,6 @@ class MainWindow(QMainWindow):
         header_row.addSpacing(14)
         header_row.addWidget(search_edit)
         header_row.addStretch(1)
-        expand_button = QPushButton("Expand all")
-        expand_button.setObjectName("ghostButton")
-        expand_button.setCursor(Qt.PointingHandCursor)
-        header_row.addWidget(expand_button)
         unsaved_chip = QLabel("")
         unsaved_chip.setObjectName("settingsUnsaved")
         header_row.addWidget(unsaved_chip)
@@ -2685,7 +3146,7 @@ class MainWindow(QMainWindow):
             for i, btn in enumerate(section_buttons):
                 btn.setChecked(i == index)
 
-        def _new_section(title: str, subtitle: str) -> QVBoxLayout:
+        def _new_section(title: str) -> _SettingsPage:
             index = len(section_buttons)
             btn = QPushButton(title)
             btn.setObjectName("sidebarNavButton")
@@ -2704,15 +3165,11 @@ class MainWindow(QMainWindow):
             page_content.setMaximumWidth(760)
             page_layout = QVBoxLayout(page_content)
             page_layout.setContentsMargins(28, 4, 28, 24)
-            page_layout.setSpacing(14)
+            page_layout.setSpacing(0)
             title_label = QLabel(title)
             title_label.setObjectName("settingsPageTitle")
-            subtitle_label = QLabel(subtitle)
-            subtitle_label.setObjectName("settingsPageSubtitle")
-            subtitle_label.setWordWrap(True)
             page_layout.addWidget(title_label)
-            page_layout.addWidget(subtitle_label)
-            page_layout.addSpacing(6)
+            page_layout.addSpacing(10)
             page_layout.addStretch(1)
             holder = QWidget()
             holder_row = QHBoxLayout(holder)
@@ -2721,58 +3178,28 @@ class MainWindow(QMainWindow):
             holder_row.addStretch(0)
             scroll.setWidget(holder)
             section_stack.addWidget(scroll)
-            return page_layout
+            return _SettingsPage(page_layout)
 
-        def _add(page_layout: QVBoxLayout, item) -> None:  # noqa: ANN001
-            if isinstance(item, QWidget):
-                page_layout.insertWidget(page_layout.count() - 1, item)
-            else:
-                page_layout.insertLayout(page_layout.count() - 1, item)
-
-        general_layout = _new_section("General", "Hotkeys and startup.")
-        speech_layout = _new_section("Speech", "Language, speech models and speed.")
-        audio_layout = _new_section("Audio", "Microphone, sounds and how text is typed.")
-        text_layout = _new_section("Text", "How the transcript is cleaned and corrected.")
-        pro_layout = _new_section("Pro", "License and the Pro dictation tools.")
-        files_layout = _new_section("Files", "Importing audio and video files.")
-        privacy_layout = _new_section("Privacy", "Network use and where VoxScribe stays quiet.")
-        about_layout = _new_section("About", "Version, updates and usage.")
+        general = _new_section("General")
+        speech = _new_section("Speech")
+        audio = _new_section("Audio")
+        text = _new_section("Text")
+        pro = _new_section("Pro")
+        files = _new_section("Files")
+        privacy = _new_section("Privacy")
+        about = _new_section("About")
         nav_layout.addStretch(1)
         _show_section(self._settings_open_section)
         self._settings_open_section = 0
         self._settings_show_section = _show_section
 
-        class _SectionProxy:
-            """Lets the long builder below keep calling layout.addWidget /
-            addLayout while the target section is switched with ``layout =``."""
-
-            def __init__(self, target: QVBoxLayout) -> None:
-                self._target = target
-
-            def addWidget(self, widget) -> None:  # noqa: ANN001, N802
-                _add(self._target, widget)
-
-            def addLayout(self, other) -> None:  # noqa: ANN001, N802
-                _add(self._target, other)
-
-        general = _SectionProxy(general_layout)
-        speech = _SectionProxy(speech_layout)
-        audio = _SectionProxy(audio_layout)
-        text = _SectionProxy(text_layout)
-        pro = _SectionProxy(pro_layout)
-        files = _SectionProxy(files_layout)
-        privacy = _SectionProxy(privacy_layout)
-        about = _SectionProxy(about_layout)
-        layout = pro
-
-        license_section_label = QLabel("VOXSCRIBE PRO")
-        license_section_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(license_section_label)
+        # The controls are made first and placed into rows further down, under
+        # "Placing". Code up here can ask for a refresh through this dict.
+        notify = {"edited": lambda: None, "states": lambda: None}
 
         license_status_label = QLabel()
         license_status_label.setWordWrap(True)
-        license_status_label.setObjectName("settingsHint")
-        layout.addWidget(license_status_label)
+        license_status_label.setObjectName("settingsRowName")
 
         license_benefits_label = QLabel(
             "What Pro adds:\n"
@@ -2780,28 +3207,23 @@ class MainWindow(QMainWindow):
             "what you said before and get the answer from your own Library.\n"
             "- The Translate key: speak one language and type another, translated "
             "on this PC.\n"
+            "- The Hands-free key: tap once and keep talking.\n"
             "- Fill a whole form by voice, and rewrite text by saying how.\n"
-            "- Paste a link and have the page read into your text.\n"
+            "- Turn a link to audio or video into text, and get a summary.\n"
+            "- Kits: a ready setup for your kind of work.\n"
             "- Snippets and fill-in templates with live {date}, {time} and {clipboard}.\n"
-            "- Per-app profiles, a second-language key and speaker labels on files.\n"
+            "- Settings for each app, modes that switch by app, a second language key "
+            "and speaker labels on files.\n"
+            "- More words in the word packs, and offline mode with a connection log.\n"
             "- Medium and Large Whisper models for higher accuracy (they need a faster PC).\n"
-            "The Ask and Translate keys, form fill, the assistant and links give you 3 "
-            "free tries each. "
-            "Dictation and everything else stays free, with no account."
+            "The Ask, Translate and Hands-free keys, form fill, the assistant, links and "
+            f"summaries give you {hotkey_settings.FREE_FEATURE_TRIALS} free tries each. "
+            "Dictation stays free, with no account."
         )
         license_benefits_label.setWordWrap(True)
-        license_benefits_label.setObjectName("settingsHint")
-        layout.addWidget(license_benefits_label)
+        license_benefits_label.setObjectName("settingsHelp")
 
-        license_compare_label = QLabel(
-            "Other dictation tools charge a yearly or monthly subscription, "
-            "often well into the hundreds per year. VoxScribe Pro is a one-time payment."
-        )
-        license_compare_label.setWordWrap(True)
-        license_compare_label.setObjectName("settingsHint")
-        layout.addWidget(license_compare_label)
-
-        license_buy_button = QPushButton("Get Pro (one-time payment)")
+        license_buy_button = QPushButton("Get Pro")
         license_buy_button.setObjectName("primaryOutlineButton")
         license_buy_button.setCursor(Qt.PointingHandCursor)
         def _open_buy_page() -> None:
@@ -2809,24 +3231,17 @@ class MainWindow(QMainWindow):
             webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
 
         license_buy_button.clicked.connect(_open_buy_page)
-        layout.addWidget(license_buy_button)
 
         license_key_edit = QLineEdit()
         license_key_edit.setPlaceholderText("Paste your license key")
         license_key_edit.setMinimumHeight(36)
-        layout.addWidget(license_key_edit)
 
-        license_button_row = QHBoxLayout()
-        license_button_row.setSpacing(10)
         license_unlock_button = QPushButton("Unlock")
         license_unlock_button.setObjectName("secondaryButton")
         license_unlock_button.setCursor(Qt.PointingHandCursor)
-        license_button_row.addWidget(license_unlock_button)
         license_remove_button = QPushButton("Remove license")
         license_remove_button.setObjectName("ghostButton")
         license_remove_button.setCursor(Qt.PointingHandCursor)
-        license_button_row.addWidget(license_remove_button)
-        layout.addLayout(license_button_row)
 
         def _refresh_license_ui() -> None:
             stored_key = hotkey_license.get_license_key() or ""
@@ -2834,19 +3249,14 @@ class MainWindow(QMainWindow):
             if hotkey_license.is_pro():
                 if expires:
                     license_status_label.setText(
-                        f"✓ Pro unlocked until {expires:%d %B %Y} -- thank you for supporting "
+                        f"✓ Pro unlocked until {expires:%d %B %Y}. Thank you for supporting "
                         "VoxScribe. Renew on Gumroad and paste the new key before then."
                     )
                 else:
                     license_status_label.setText(
-                        "✓ Pro unlocked -- thank you for supporting VoxScribe."
+                        "✓ Pro unlocked. Thank you for supporting VoxScribe."
                     )
-                license_benefits_label.hide()
-                license_compare_label.hide()
-                license_buy_button.hide()
-                license_key_edit.hide()
-                license_unlock_button.hide()
-                license_remove_button.show()
+                _show_license_rows(False)
             else:
                 if stored_key and hotkey_license.is_expired(stored_key):
                     license_status_label.setText(
@@ -2854,16 +3264,8 @@ class MainWindow(QMainWindow):
                         "Renew Pro and paste the new key below to unlock Pro again."
                     )
                 else:
-                    license_status_label.setText(
-                        "Free tier. Paste a Pro license key below to unlock Snippets. "
-                        "Needs internet once, to activate."
-                    )
-                license_benefits_label.show()
-                license_compare_label.show()
-                license_buy_button.show()
-                license_key_edit.show()
-                license_unlock_button.show()
-                license_remove_button.hide()
+                    license_status_label.setText("You have the free version")
+                _show_license_rows(True)
 
         def _try_unlock_license() -> None:
             key = license_key_edit.text()
@@ -2880,7 +3282,7 @@ class MainWindow(QMainWindow):
             firstrun.step("pro_activation", code=firstrun.classify_activation(ok, message))
             license_unlock_button.setEnabled(True)
             if not ok:
-                license_status_label.setText(message or "Activation failed -- try again.")
+                license_status_label.setText(message or "Activation failed. Try again.")
                 return
 
             if hotkey_license.set_license_key(key):
@@ -2891,7 +3293,7 @@ class MainWindow(QMainWindow):
                 # shouldn't happen (activate_online already checks this
                 # first), but don't silently claim success if it somehow did.
                 license_status_label.setText(
-                    "That key isn't valid -- check for typos and try again."
+                    "That key isn't valid. Check for typos and try again."
                 )
 
         def _remove_license() -> None:
@@ -2918,27 +3320,18 @@ class MainWindow(QMainWindow):
 
         license_unlock_button.clicked.connect(_try_unlock_license)
         license_remove_button.clicked.connect(_remove_license)
-        _refresh_license_ui()
-
-        layout = general
-        hotkey_label = QLabel("HOLD-TO-TALK HOTKEY")
-        hotkey_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(hotkey_label)
 
         combo = self._new_settings_combo()
         for key in hotkey_settings.AVAILABLE_HOTKEYS:
             combo.addItem(key.upper(), key)
         combo.setCurrentIndex(hotkey_settings.AVAILABLE_HOTKEYS.index(self._hotkey))
-        layout.addWidget(combo)
 
         hotkey_hint = QLabel(
-            "LEFT SHIFT works by holding it alone for about a third of a second. "
-            "Typing capitals, or Shift with another key, never triggers it. "
-            "Shift+click selection isn't detected, so a long Shift+click can start a recording."
+            "LEFT SHIFT: hold it alone for a moment. Normal typing never starts a "
+            "recording, but a long Shift+click can."
         )
         hotkey_hint.setObjectName("settingsHint")
         hotkey_hint.setWordWrap(True)
-        layout.addWidget(hotkey_hint)
 
         talk_mode_combo = self._new_settings_combo()
         for mode, label in hotkey_settings.AVAILABLE_TALK_MODES:
@@ -2948,12 +3341,6 @@ class MainWindow(QMainWindow):
             if talk_mode_combo.itemData(i) == current_talk_mode:
                 talk_mode_combo.setCurrentIndex(i)
                 break
-        layout.addWidget(talk_mode_combo)
-
-        layout = audio
-        mic_label = QLabel("MICROPHONE")
-        mic_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(mic_label)
 
         mic_combo = self._new_settings_combo()
         mic_combo.addItem("Auto-detect (recommended)", None)
@@ -2968,40 +3355,33 @@ class MainWindow(QMainWindow):
             if mic_combo.itemData(i) == current_device:
                 mic_combo.setCurrentIndex(i)
                 break
-        layout.addWidget(mic_combo)
 
-        mic_test_button = QPushButton("Test microphone")
+        mic_test_button = QPushButton("Test")
         mic_test_button.setObjectName("secondaryButton")
         mic_test_button.setCursor(Qt.PointingHandCursor)
-        layout.addWidget(mic_test_button)
 
         mic_level_bar = QProgressBar()
         mic_level_bar.setObjectName("micLevelMeter")
         mic_level_bar.setRange(0, 100)
         mic_level_bar.setTextVisible(False)
         mic_level_bar.hide()
-        layout.addWidget(mic_level_bar)
 
         mic_test_status = QLabel("")
         mic_test_status.setObjectName("settingsHint")
         mic_test_status.setWordWrap(True)
         mic_test_status.hide()
-        layout.addWidget(mic_test_status)
 
-        keep_ready_checkbox = QCheckBox("Keep microphone ready (never clip the first word)")
+        keep_ready_checkbox = QCheckBox("Keep the microphone ready")
         keep_ready_checkbox.setChecked(hotkey_settings.get_keep_mic_ready_enabled())
-        layout.addWidget(keep_ready_checkbox)
 
         keep_ready_hint = QLabel(
-            "Keeps the mic open and remembers the last half second in memory only, "
-            "so your first word isn't cut off by the mic starting up. Nothing is "
-            "saved or transcribed until you hold the hotkey. Windows will show the "
-            "mic as in use, and a Bluetooth headset may stay in its lower quality "
-            "call mode. Off by default."
+            "Keeps the microphone open so your first word isn't cut off. Only the "
+            "last half second is kept, in memory, and nothing is typed until you "
+            "press your key. Windows shows the microphone as in use, and a Bluetooth "
+            "headset may sound worse."
         )
         keep_ready_hint.setObjectName("settingsHint")
         keep_ready_hint.setWordWrap(True)
-        layout.addWidget(keep_ready_hint)
 
         mic_test_state: dict = {"thread": None, "timer": None, "peak_seen": 0.0}
 
@@ -3015,7 +3395,7 @@ class MainWindow(QMainWindow):
                 thread.stop()
                 thread.wait(1000)
                 mic_test_state["thread"] = None
-            mic_test_button.setText("Test microphone")
+            mic_test_button.setText("Test")
             mic_level_bar.hide()
             if final_message is not None:
                 mic_test_status.setText(final_message)
@@ -3031,7 +3411,7 @@ class MainWindow(QMainWindow):
             mic_level_bar.style().unpolish(mic_level_bar)
             mic_level_bar.style().polish(mic_level_bar)
             mic_test_status.setText(
-                "Clipping -- move back from the mic or lower input volume."
+                "Too loud. Move back from the mic or lower the input volume."
                 if clipping
                 else "Listening... talk normally."
             )
@@ -3042,10 +3422,10 @@ class MainWindow(QMainWindow):
         def _on_mic_test_timeout() -> None:
             if mic_test_state["peak_seen"] < 0.03:
                 _stop_mic_test(
-                    "No signal detected -- check the selected device and that it isn't muted."
+                    "No sound heard. Check the microphone you picked and that it isn't muted."
                 )
             else:
-                _stop_mic_test("Test complete -- levels looked good.")
+                _stop_mic_test("Test done. Your microphone works.")
 
         def _start_mic_test() -> None:
             chosen = mic_combo.currentData()
@@ -3056,7 +3436,7 @@ class MainWindow(QMainWindow):
             mic_level_bar.show()
             mic_test_status.setText("Listening... talk normally.")
             mic_test_status.show()
-            mic_test_button.setText("Stop test")
+            mic_test_button.setText("Stop")
 
             thread = MicTestThread(device)
             thread.level.connect(_on_mic_level)
@@ -3078,11 +3458,6 @@ class MainWindow(QMainWindow):
 
         mic_test_button.clicked.connect(_toggle_mic_test)
 
-        layout = speech
-        language_label = QLabel("DICTATION LANGUAGE")
-        language_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(language_label)
-
         language_combo = self._new_settings_combo()
         for code, name in hotkey_settings.AVAILABLE_LANGUAGES:
             language_combo.addItem(name, code)
@@ -3091,28 +3466,18 @@ class MainWindow(QMainWindow):
             if language_combo.itemData(i) == current_language:
                 language_combo.setCurrentIndex(i)
                 break
-        layout.addWidget(language_combo)
 
-        layout = speech
         translate_checkbox = QCheckBox("Translate to English")
         translate_checkbox.setChecked(hotkey_settings.get_translate_to_english_enabled())
-        layout.addWidget(translate_checkbox)
 
         translate_hint = QLabel(
-            "Speak in the language above, get English text out instead of a "
-            "transcript in that language. Built into the Whisper model "
-            "already running, no extra download."
+            "Speak in the language above and get English text. Uses the Whisper model "
+            "you already have."
         )
         translate_hint.setObjectName("settingsHint")
         translate_hint.setWordWrap(True)
-        layout.addWidget(translate_hint)
 
         _run_download = self._run_download
-
-        layout = speech
-        engine_label = QLabel("SPEECH ENGINE")
-        engine_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(engine_label)
 
         engine_combo = self._new_settings_combo()
         engine_combo.addItem("Whisper: all languages (default)", engines.SPEECH_ENGINE_WHISPER)
@@ -3124,19 +3489,17 @@ class MainWindow(QMainWindow):
         engine_combo.setCurrentIndex(
             max(0, engine_combo.findData(hotkey_settings.get_speech_engine()))
         )
-        layout.addWidget(engine_combo)
 
         engine_hint = QLabel(
-            "Extra models, each downloaded only when you ask. They run on your processor, "
-            "offline, and are used when a specific dictation language is set above (with "
-            "Auto-detect, Whisper is used). Whisper still handles other languages, "
-            "translation and imported files, and takes over if an extra model fails. "
-            "Takes effect after restarting VoxScribe."
+            "Extra models, downloaded only when you ask. They work offline and are "
+            "used when you pick a language above instead of Auto-detect. Whisper does "
+            "everything else. Restart VoxScribe after changing this."
         )
         engine_hint.setObjectName("settingsHint")
         engine_hint.setWordWrap(True)
-        layout.addWidget(engine_hint)
 
+        models_box = QVBoxLayout()
+        models_box.setSpacing(12)
         model_rows: dict[str, tuple[QLabel, QPushButton]] = {}
 
         def _refresh_engine_rows() -> None:
@@ -3152,16 +3515,16 @@ class MainWindow(QMainWindow):
             chosen = engine_combo.currentData()
             if chosen in engines.MODELS and not engines.is_ready(engines.MODELS[chosen]):
                 engine_combo.setCurrentIndex(0)
+            notify["states"]()
 
         def _on_model_button(model_id: str) -> None:
             model = engines.MODELS[model_id]
             if engines.is_ready(model):
-                answer = QMessageBox.question(
+                if _ask_yes(
                     self,
                     "Remove model?",
                     f"Delete {model.label} from this PC? You can download it again.",
-                )
-                if answer == QMessageBox.Yes:
+                ):
                     engines.remove(model)
                     _refresh_engine_rows()
                 return
@@ -3195,14 +3558,9 @@ class MainWindow(QMainWindow):
             row.addLayout(text_column, stretch=1)
             row.addWidget(status_label)
             row.addWidget(button)
-            layout.addLayout(row)
+            models_box.addLayout(row)
 
         _refresh_engine_rows()
-
-        layout = speech
-        model_label = QLabel("WHISPER MODEL SIZE")
-        model_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(model_label)
 
         model_combo = self._new_settings_combo()
         for size, label in hotkey_settings.AVAILABLE_MODEL_SIZES:
@@ -3212,7 +3570,6 @@ class MainWindow(QMainWindow):
             if model_combo.itemData(i) == current_model_size:
                 model_combo.setCurrentIndex(i)
                 break
-        layout.addWidget(model_combo)
 
         model_hint = QLabel(
             "Takes effect after restarting VoxScribe. Switching to a size not "
@@ -3220,7 +3577,6 @@ class MainWindow(QMainWindow):
         )
         model_hint.setObjectName("settingsHint")
         model_hint.setWordWrap(True)
-        layout.addWidget(model_hint)
 
         # Speed depends on the PC far more than a label can say, so let people
         # measure it with their own voice before picking (app/speed_test.py).
@@ -3234,7 +3590,6 @@ class MainWindow(QMainWindow):
         )
         speed_row.addWidget(speed_test_button)
         speed_row.addStretch(1)
-        layout.addLayout(speed_row)
 
         def _update_model_lock_state() -> None:
             unlocked = hotkey_license.is_pro()
@@ -3261,23 +3616,16 @@ class MainWindow(QMainWindow):
         license_unlock_button.clicked.connect(_update_model_lock_state)
         license_remove_button.clicked.connect(_update_model_lock_state)
 
-        layout = speech
-        gpu_label = QLabel("GPU ACCELERATION")
-        gpu_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(gpu_label)
-
         gpu_info = gpu.status()
         gpu_checkbox = QCheckBox("Use my NVIDIA graphics card")
         gpu_checkbox.setChecked(
             hotkey_settings.get_gpu_acceleration_enabled() and gpu_info.gpu_count > 0
         )
         gpu_checkbox.setEnabled(gpu_info.gpu_count > 0)
-        layout.addWidget(gpu_checkbox)
 
         gpu_hint = QLabel()
         gpu_hint.setObjectName("settingsHint")
         gpu_hint.setWordWrap(True)
-        layout.addWidget(gpu_hint)
 
         def _update_gpu_hint() -> None:
             if gpu_info.gpu_count == 0:
@@ -3310,6 +3658,7 @@ class MainWindow(QMainWindow):
                 gpu_checkbox.blockSignals(True)
                 gpu_checkbox.setChecked(False)
                 gpu_checkbox.blockSignals(False)
+                notify["states"]()
 
             def _downloaded() -> None:
                 nonlocal gpu_info
@@ -3333,32 +3682,23 @@ class MainWindow(QMainWindow):
 
         gpu_checkbox.toggled.connect(_on_gpu_toggled)
 
-        layout = text
-        cleanup_checkbox = QCheckBox("Clean up filler words (\"um\", \"uh\", \"like\")")
+        cleanup_checkbox = QCheckBox('Clean up "um" and "uh"')
         cleanup_checkbox.setChecked(hotkey_settings.get_cleanup_enabled())
-        layout.addWidget(cleanup_checkbox)
 
-        voice_commands_checkbox = QCheckBox("Voice commands (punctuation by voice)")
+        voice_commands_checkbox = QCheckBox('Voice commands, like "new line"')
         voice_commands_checkbox.setChecked(hotkey_settings.get_voice_commands_enabled())
-        layout.addWidget(voice_commands_checkbox)
 
         voice_commands_hint = QLabel(
-            'Say these words while dictating and they\'ll be typed as punctuation '
-            "instead of literal text -- e.g. \"period\", \"comma\", \"question mark\", "
-            '"new line", "new paragraph", "open quote"/"close quote". Say '
-            '"scratch that" alone to undo the last thing VoxScribe typed, '
-            '"delete last word" to remove just the last word, or "delete '
-            'last sentence" to remove just the last sentence. "Capitalize '
-            'that", "all caps" and "lowercase that" change it, and "replace '
-            'X with Y" swaps a word in it.'
+            'Say "period", "comma", "question mark", "new line" or "new paragraph" to type it. '
+            '"Open quote" and "close quote" work too. To fix what was typed, say "scratch that", '
+            '"delete last word", "delete last sentence", "capitalize that", "all caps", '
+            '"lowercase that" or "replace X with Y".'
         )
         voice_commands_hint.setObjectName("settingsHint")
         voice_commands_hint.setWordWrap(True)
-        layout.addWidget(voice_commands_hint)
 
         form_fill_checkbox = QCheckBox("Fill forms by voice")
         form_fill_checkbox.setChecked(hotkey_settings.get_form_fill_enabled())
-        layout.addWidget(form_fill_checkbox)
 
         form_fill_hint = QLabel(
             'Say "Name Sam Lee, phone 0100 123 4567, email sam at gmail dot com" '
@@ -3369,29 +3709,23 @@ class MainWindow(QMainWindow):
         )
         form_fill_hint.setObjectName("settingsHint")
         form_fill_hint.setWordWrap(True)
-        layout.addWidget(form_fill_hint)
 
         send_it_checkbox = QCheckBox('Say "send it" to press Enter')
         send_it_checkbox.setChecked(hotkey_settings.get_send_it_enabled())
-        layout.addWidget(send_it_checkbox)
 
         send_it_hint = QLabel(
-            'Say "send it" on its own, or at the end of your message after a '
-            'short pause ("see you at noon, send it"), to press Enter in the '
-            'app you dictated into, for example to send a chat message. Off by '
-            'default, because it can send a message you meant to read through '
-            'first.'
+            'Say "send it" at the end, after a short pause, to press Enter for you. '
+            "Useful in chat apps. Off by default, because the message goes out before "
+            "you can read it again."
         )
         send_it_hint.setObjectName("settingsHint")
         send_it_hint.setWordWrap(True)
-        layout.addWidget(send_it_hint)
 
-        spoken_formats_checkbox = QCheckBox("Spoken formats for the packs")
+        spoken_formats_checkbox = QCheckBox("Write numbers the way my field does")
         spoken_formats_checkbox.setChecked(hotkey_settings.get_spoken_formats_enabled())
-        layout.addWidget(spoken_formats_checkbox)
 
         spoken_formats_hint = QLabel(
-            "Follows the term packs you switched on below. Medical: one twenty over "
+            "Follows the word packs you switched on. Medical: one twenty over "
             "eighty becomes 120/80, five milligrams twice daily becomes 5 mg BID. Law: "
             "section twelve subsection b becomes section 12(b). Business: fifty thousand "
             "dollars becomes $50,000, q three becomes Q3. A number is only rewritten "
@@ -3399,27 +3733,22 @@ class MainWindow(QMainWindow):
         )
         spoken_formats_hint.setObjectName("settingsHint")
         spoken_formats_hint.setWordWrap(True)
-        layout.addWidget(spoken_formats_hint)
 
-        unsure_checkbox = QCheckBox("Underline unsure words in the transcript")
+        unsure_checkbox = QCheckBox("Underline words it is unsure about")
         unsure_checkbox.setChecked(hotkey_settings.get_mark_unsure_words())
-        layout.addWidget(unsure_checkbox)
 
         unsure_hint = QLabel(
-            "After a dictation, the transcript on the Dictation page underlines the words "
-            "Whisper was least sure about, so you check those first. The text typed into "
-            "other apps is not changed. Works with Whisper and Parakeet (not Cohere or "
-            "Moonshine); with Whisper it makes each dictation a little slower. Off by default."
+            "Underlines the words VoxScribe was least sure about on the Dictation "
+            "page, so you can check them first. What is typed in other apps stays the "
+            "same. Works with Whisper and Parakeet. Whisper gets a little slower."
         )
         unsure_hint.setObjectName("settingsHint")
         unsure_hint.setWordWrap(True)
-        layout.addWidget(unsure_hint)
 
         arabic_terms_checkbox = QCheckBox(
-            "Write English work words in English letters (Arabic, Hindi)"
+            "Keep English words in English letters (Arabic, Hindi)"
         )
         arabic_terms_checkbox.setChecked(hotkey_settings.get_arabic_terms_enabled())
-        layout.addWidget(arabic_terms_checkbox)
 
         arabic_terms_hint = QLabel(
             "When you mix English words into Arabic or Hindi, speech models write them "
@@ -3429,30 +3758,21 @@ class MainWindow(QMainWindow):
         )
         arabic_terms_hint.setObjectName("settingsHint")
         arabic_terms_hint.setWordWrap(True)
-        layout.addWidget(arabic_terms_hint)
-
-        layout = text
-        vocab_label = QLabel("CUSTOM VOCABULARY")
-        vocab_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(vocab_label)
 
         vocab_edit = QLineEdit()
         vocab_edit.setPlaceholderText("e.g. VoxScribe, Ahmed, faster-whisper")
         vocab_edit.setText(", ".join(hotkey_settings.get_custom_vocabulary()))
         vocab_edit.setMinimumHeight(36)
-        layout.addWidget(vocab_edit)
 
         vocab_hint = QLabel(
-            "Names, acronyms, or terms Whisper tends to mishear, comma-separated. "
-            "Nudges recognition toward them; doesn't guarantee a match."
+            "Names and special words Whisper often gets wrong, with commas between "
+            "them. It helps, but can't promise a match."
         )
         vocab_hint.setObjectName("settingsHint")
         vocab_hint.setWordWrap(True)
-        layout.addWidget(vocab_hint)
 
         window_context_checkbox = QCheckBox("Use names from the window I am typing into")
         window_context_checkbox.setChecked(hotkey_settings.get_window_context_enabled())
-        layout.addWidget(window_context_checkbox)
 
         window_context_hint = QLabel(
             "Reads the title of the focused window, such as a file or project name, and "
@@ -3461,15 +3781,9 @@ class MainWindow(QMainWindow):
         )
         window_context_hint.setObjectName("settingsHint")
         window_context_hint.setWordWrap(True)
-        layout.addWidget(window_context_hint)
-
-        packs_label = QLabel("TERM PACKS")
-        packs_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(packs_label)
 
         packs_box = QVBoxLayout()
         packs_box.setSpacing(4)
-        layout.addLayout(packs_box)
         pack_checks: dict[str, QCheckBox] = {}
         enabled_packs = set(hotkey_settings.get_enabled_packs())
 
@@ -3495,6 +3809,7 @@ class MainWindow(QMainWindow):
                     shown = f"{label} ({count} terms, {extra} more with Pro)"
                 check = QCheckBox(shown)
                 check.setChecked(pack_id in enabled_packs)
+                check.toggled.connect(lambda _on: notify["edited"]())
                 pack_checks[pack_id] = check
                 row.addWidget(check)
                 if pack_id.startswith(term_packs.USER_PREFIX):
@@ -3511,6 +3826,7 @@ class MainWindow(QMainWindow):
             enabled_packs.discard(pack_id)
             term_packs.remove_user_pack(pack_id)
             _fill_packs()
+            notify["edited"]()
 
         def _remember_pack_checks() -> None:
             for pack_id, check in pack_checks.items():
@@ -3527,7 +3843,6 @@ class MainWindow(QMainWindow):
         import_pack_row = QHBoxLayout()
         import_pack_row.addWidget(import_pack_button)
         import_pack_row.addStretch(1)
-        layout.addLayout(import_pack_row)
 
         packs_hint = QLabel(
             "Ready-made word lists for a field. VoxScribe fixes how these words are "
@@ -3537,7 +3852,6 @@ class MainWindow(QMainWindow):
         )
         packs_hint.setObjectName("settingsHint")
         packs_hint.setWordWrap(True)
-        layout.addWidget(packs_hint)
 
         def _import_pack() -> None:
             path, _ = QFileDialog.getOpenFileName(
@@ -3556,15 +3870,12 @@ class MainWindow(QMainWindow):
             _remember_pack_checks()
             enabled_packs.add(pack_id)
             _fill_packs()
+            notify["edited"]()
             packs_hint.setText(
                 f"Added {label} with {count} terms and switched it on. Press Save to keep it."
             )
 
         import_pack_button.clicked.connect(_import_pack)
-
-        replacements_label = QLabel("WORD REPLACEMENTS")
-        replacements_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(replacements_label)
 
         replacements_edit = QTextEdit()
         replacements_edit.setPlainText(
@@ -3572,27 +3883,23 @@ class MainWindow(QMainWindow):
         )
         replacements_edit.setPlaceholderText("vox scribe => VoxScribe")
         replacements_edit.setFixedHeight(80)
-        layout.addWidget(replacements_edit)
 
         replacements_hint = QLabel(
-            "One per line: heard => replacement. Fixes words Whisper keeps getting "
-            "wrong the same way. Whole words only, not case sensitive. Leave the "
-            "right side empty to delete a word. You can also right-click words in the "
-            "transcript on the Dictation page and choose Always correct."
+            "One per line: heard => replacement. Whole words only, and capitals don't "
+            "matter. Leave the right side empty to delete a word. Or click Fix a word "
+            "on the Dictation page."
         )
         replacements_hint.setObjectName("settingsHint")
         replacements_hint.setWordWrap(True)
-        layout.addWidget(replacements_hint)
 
         word_lists_row = QHBoxLayout()
-        export_lists_button = QPushButton("Export my words...")
-        import_lists_button = QPushButton("Import my words...")
+        export_lists_button = QPushButton("Export...")
+        import_lists_button = QPushButton("Import...")
         for button in (export_lists_button, import_lists_button):
             button.setObjectName("secondaryButton")
             button.setCursor(Qt.PointingHandCursor)
             word_lists_row.addWidget(button)
         word_lists_row.addStretch(1)
-        layout.addLayout(word_lists_row)
 
         word_lists_result = QLabel(
             "One file with your vocabulary, replacements, learned words, snippets, "
@@ -3600,7 +3907,6 @@ class MainWindow(QMainWindow):
         )
         word_lists_result.setObjectName("settingsHint")
         word_lists_result.setWordWrap(True)
-        layout.addWidget(word_lists_result)
 
         def _vocabulary_in_box() -> list[str]:
             return [t.strip() for t in vocab_edit.text().split(",") if t.strip()]
@@ -3748,13 +4054,12 @@ class MainWindow(QMainWindow):
         export_lists_button.clicked.connect(_export_word_lists)
         import_lists_button.clicked.connect(_import_word_lists)
 
-        teach_button = QPushButton("Teach VoxScribe your voice...")
+        teach_button = QPushButton("Start...")
         teach_button.setObjectName("secondaryButton")
         teach_button.setCursor(Qt.PointingHandCursor)
         teach_row = QHBoxLayout()
         teach_row.addWidget(teach_button)
         teach_row.addStretch(1)
-        layout.addLayout(teach_row)
 
         teach_hint = QLabel(
             "Read a short script (about three minutes). VoxScribe finds the words it "
@@ -3763,7 +4068,6 @@ class MainWindow(QMainWindow):
         )
         teach_hint.setObjectName("settingsHint")
         teach_hint.setWordWrap(True)
-        layout.addWidget(teach_hint)
 
         def _teach_voice() -> None:
             if self.stream is not None:
@@ -3787,26 +4091,19 @@ class MainWindow(QMainWindow):
 
         teach_button.clicked.connect(_teach_voice)
 
-        layout = pro
-        snippets_label = QLabel("SNIPPETS (PRO)")
-        snippets_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(snippets_label)
-
         snippets_edit = QTextEdit()
         snippets_edit.setPlainText(
             "\n".join(f"{trigger} => {expansion}" for trigger, expansion in snippets.get_snippets())
         )
         snippets_edit.setFixedHeight(90)
-        layout.addWidget(snippets_edit)
 
         snippets_hint = QLabel(
             "One per line: trigger phrase => text to type instead. Say the "
             "trigger alone to expand it. Expansions can include {date}, "
-            "{time}, or {clipboard} -- filled in live each time."
+            "{time}, or {clipboard}, filled in live each time."
         )
         snippets_hint.setObjectName("settingsHint")
         snippets_hint.setWordWrap(True)
-        layout.addWidget(snippets_hint)
 
         def _update_snippets_lock_state() -> None:
             unlocked = hotkey_license.is_pro()
@@ -3815,7 +4112,7 @@ class MainWindow(QMainWindow):
                 (
                     "One per line: trigger phrase => text to type instead. Say the "
                     "trigger alone to expand it. Expansions can include {date}, "
-                    "{time}, or {clipboard} -- filled in live each time."
+                    "{time}, or {clipboard}, filled in live each time."
                 )
                 if unlocked
                 else "Unlock Pro above to set up snippets."
@@ -3825,15 +4122,10 @@ class MainWindow(QMainWindow):
         license_unlock_button.clicked.connect(_update_snippets_lock_state)
         license_remove_button.clicked.connect(_update_snippets_lock_state)
 
-        templates_label = QLabel("FILL-IN TEMPLATES (PRO)")
-        templates_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(templates_label)
-
         templates_edit = QTextEdit()
         templates_edit.setPlainText(templates.format_lines(templates.get_templates()))
         templates_edit.setPlaceholderText("bug report => Title: {title}\\nSteps: {steps}")
         templates_edit.setFixedHeight(90)
-        layout.addWidget(templates_edit)
 
         templates_hint = QLabel(
             "One per line: name => text with {slots}. Use \\n for a line break. "
@@ -3843,20 +4135,13 @@ class MainWindow(QMainWindow):
         )
         templates_hint.setObjectName("settingsHint")
         templates_hint.setWordWrap(True)
-        layout.addWidget(templates_hint)
 
-        layout = text
-        mode_label = QLabel("DICTATION MODE")
-        mode_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(mode_label)
         mode_combo = self._new_settings_combo()
         for mode_name, mode_text in modes.MODE_LABELS.items():
             mode_combo.addItem(mode_text, mode_name)
         mode_combo.setCurrentIndex(max(0, mode_combo.findData(hotkey_settings.get_mode())))
-        layout.addWidget(mode_combo)
-        auto_modes_checkbox = QCheckBox("Switch modes by app automatically (Pro)")
+        auto_modes_checkbox = QCheckBox("Switch modes by app (Pro)")
         auto_modes_checkbox.setChecked(hotkey_settings.get_auto_modes_enabled())
-        layout.addWidget(auto_modes_checkbox)
         mode_hint = QLabel(
             "Chat: tidy text and no full stop at the end of a one-line message. "
             "Email: full sentences with punctuation. Code: code dictation. Notes: "
@@ -3868,7 +4153,6 @@ class MainWindow(QMainWindow):
         )
         mode_hint.setObjectName("settingsHint")
         mode_hint.setWordWrap(True)
-        layout.addWidget(mode_hint)
 
         def _update_mode_lock_state() -> None:
             unlocked = hotkey_license.is_pro()
@@ -3877,18 +4161,16 @@ class MainWindow(QMainWindow):
                 if mode_combo.itemData(i) in modes.PRO_MODES:
                     item_model.item(i).setEnabled(unlocked)
             auto_modes_checkbox.setEnabled(unlocked)
+            # On by default, but it only works with Pro, so free shows it off.
+            auto_modes_checkbox.blockSignals(True)
+            auto_modes_checkbox.setChecked(unlocked and hotkey_settings.get_auto_modes_enabled())
+            auto_modes_checkbox.blockSignals(False)
 
         _update_mode_lock_state()
         license_unlock_button.clicked.connect(_update_mode_lock_state)
         license_remove_button.clicked.connect(_update_mode_lock_state)
 
-        layout = speech
-        second_label = QLabel("SECOND LANGUAGE KEY (PRO)")
-        second_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(second_label)
-
-        second_row = QHBoxLayout()
-        second_key_combo = QComboBox()
+        second_key_combo = self._new_settings_combo()
         second_key_combo.addItem("Off", "")
         for key in hotkey_settings.AVAILABLE_HOTKEYS:
             if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
@@ -3896,29 +4178,20 @@ class MainWindow(QMainWindow):
         second_key_combo.setCurrentIndex(
             max(0, second_key_combo.findData(hotkey_settings.get_second_hotkey()))
         )
-        second_language_combo = QComboBox()
+        second_language_combo = self._new_settings_combo()
         for code, name in hotkey_settings.AVAILABLE_LANGUAGES:
             second_language_combo.addItem(name, code)
         second_language_combo.setCurrentIndex(
             max(0, second_language_combo.findData(hotkey_settings.get_second_language()))
         )
-        second_row.addWidget(second_key_combo)
-        second_row.addWidget(second_language_combo, stretch=1)
-        layout.addLayout(second_row)
 
         second_hint = QLabel(
-            "Hold this key instead of the main one to dictate in the second language, "
-            "with no trip to Settings. Useful if you switch between two languages."
+            "Hold this key to dictate in your second language."
         )
         second_hint.setObjectName("settingsHint")
         second_hint.setWordWrap(True)
-        layout.addWidget(second_hint)
 
-        layout = general
-        redo_label = QLabel("TRY HARDER KEY")
-        redo_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(redo_label)
-        redo_key_combo = QComboBox()
+        redo_key_combo = self._new_settings_combo()
         redo_key_combo.addItem("Off", "")
         for key in hotkey_settings.AVAILABLE_HOTKEYS:
             if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
@@ -3926,24 +4199,17 @@ class MainWindow(QMainWindow):
         redo_key_combo.setCurrentIndex(
             max(0, redo_key_combo.findData(hotkey_settings.get_redo_hotkey()))
         )
-        layout.addWidget(redo_key_combo)
         redo_hint = QLabel(
-            "A word came out wrong? Press this key within 2 minutes and VoxScribe "
-            "runs the same recording again through a bigger model and retypes only "
-            "what changed. Free uses Small; Pro uses Large turbo, Large or Medium, "
-            "whichever is downloaded. With no bigger model, the model in use runs again "
-            "in careful mode. The key works normally in other apps the rest of the "
-            "time, and the recording is kept in memory only."
+            "A word came out wrong? Press this key within 2 minutes. VoxScribe "
+            "listens to the same recording again with a bigger model and retypes only "
+            "what changed. Free uses Small. Pro uses Large turbo, Large or Medium, "
+            "whichever you downloaded. Without one, the same model tries again more "
+            "carefully. The recording is kept in memory only."
         )
         redo_hint.setObjectName("settingsHint")
         redo_hint.setWordWrap(True)
-        layout.addWidget(redo_hint)
 
-        inbox_label = QLabel("NOTES INBOX KEY")
-        inbox_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(inbox_label)
-        inbox_row = QHBoxLayout()
-        inbox_key_combo = QComboBox()
+        inbox_key_combo = self._new_settings_combo()
         inbox_key_combo.addItem("Off", "")
         for key in hotkey_settings.AVAILABLE_HOTKEYS:
             if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
@@ -3957,18 +4223,15 @@ class MainWindow(QMainWindow):
         inbox_browse = QPushButton("Browse...")
         inbox_browse.setObjectName("secondaryButton")
         inbox_browse.setCursor(Qt.PointingHandCursor)
-        inbox_row.addWidget(inbox_key_combo)
+        inbox_row = QHBoxLayout()
         inbox_row.addWidget(inbox_path_edit, stretch=1)
         inbox_row.addWidget(inbox_browse)
-        layout.addLayout(inbox_row)
         inbox_hint = QLabel(
-            "Hold this key and speak: the words are saved as a line in this markdown "
-            "file, with the date and time, instead of being typed. Point it at a folder "
-            "in your Obsidian vault or any notes app. The file stays on this PC. Free."
+            "Hold this key and talk. Your words are saved in this notes file with the "
+            "date and time, instead of being typed. The file stays on this PC."
         )
         inbox_hint.setObjectName("settingsHint")
         inbox_hint.setWordWrap(True)
-        layout.addWidget(inbox_hint)
 
         def _browse_inbox() -> None:
             path, _ = QFileDialog.getSaveFileName(
@@ -3983,10 +4246,7 @@ class MainWindow(QMainWindow):
 
         inbox_browse.clicked.connect(_browse_inbox)
 
-        hands_free_label = QLabel("HANDS-FREE KEY (PRO)")
-        hands_free_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(hands_free_label)
-        hands_free_key_combo = QComboBox()
+        hands_free_key_combo = self._new_settings_combo()
         hands_free_key_combo.addItem("Off", "")
         for key in hotkey_settings.AVAILABLE_HOTKEYS:
             if key not in hotkey_settings.HOLD_DELAY_HOTKEYS:
@@ -3994,23 +4254,17 @@ class MainWindow(QMainWindow):
         hands_free_key_combo.setCurrentIndex(
             max(0, hands_free_key_combo.findData(hotkey_settings.get_hands_free_hotkey()))
         )
-        layout.addWidget(hands_free_key_combo)
         hands_free_hint = QLabel(
-            "Tap this key once and talk for as long as you like, without holding anything: "
-            "each phrase is typed when you pause. Spoken commands work as usual, and "
-            "\"make that shorter\" or \"change Tuesday to Friday\" edit everything said "
-            "since the last new line. Say "
-            "\"stop listening\", tap the key again or press the dictation key to end. Also in "
-            "the tray menu and on the Dictation page. Pro, with "
+            "Tap this key once and keep talking. Each phrase is typed when you pause. "
+            'Say "stop listening" or tap the key again to end. You can also say "make '
+            'that shorter" or "change Tuesday to Friday". Pro, with '
             f"{hotkey_settings.FREE_FEATURE_TRIALS} free sessions."
         )
         hands_free_hint.setObjectName("settingsHint")
         hands_free_hint.setWordWrap(True)
-        layout.addWidget(hands_free_hint)
 
         read_back_checkbox = QCheckBox("Read each dictation aloud")
         read_back_checkbox.setChecked(hotkey_settings.get_read_back_enabled())
-        layout.addWidget(read_back_checkbox)
         read_back_hint = QLabel(
             "Windows' own voice reads what you dictated, so you can catch a wrong word "
             "without looking. Offline, nothing to download. It stops when you start the "
@@ -4018,11 +4272,7 @@ class MainWindow(QMainWindow):
         )
         read_back_hint.setObjectName("settingsHint")
         read_back_hint.setWordWrap(True)
-        layout.addWidget(read_back_hint)
 
-        meetings_label = QLabel("MEETING NOTES FOLDER")
-        meetings_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(meetings_label)
         meetings_row = QHBoxLayout()
         meeting_folder_edit = QLineEdit()
         meeting_folder_edit.setText(hotkey_settings.get_meeting_folder())
@@ -4032,20 +4282,16 @@ class MainWindow(QMainWindow):
         meeting_browse.setCursor(Qt.PointingHandCursor)
         meetings_row.addWidget(meeting_folder_edit, stretch=1)
         meetings_row.addWidget(meeting_browse)
-        layout.addLayout(meetings_row)
         meeting_loopback_checkbox = QCheckBox("Also record what this PC plays (calls)")
         meeting_loopback_checkbox.setChecked(hotkey_settings.get_meeting_loopback())
-        layout.addWidget(meeting_loopback_checkbox)
         meetings_hint = QLabel(
-            "Start meeting records your microphone (You) and what the PC plays, such as the "
-            "other people on a call (Others). When you stop, VoxScribe writes a markdown "
-            "note here with action items, decisions, questions and the transcript. Point "
-            "the folder at your Obsidian vault if you like. Headphones avoid echo. "
-            "Everything stays on this PC. Free."
+            "Records your microphone (You) and the sound of this PC (Others), such as "
+            "a call. When you stop, VoxScribe saves notes here with action items, "
+            "decisions, questions and the full text. Headphones avoid echo. "
+            "Everything stays on this PC."
         )
         meetings_hint.setObjectName("settingsHint")
         meetings_hint.setWordWrap(True)
-        layout.addWidget(meetings_hint)
 
         def _browse_meeting_folder() -> None:
             folder = QFileDialog.getExistingDirectory(
@@ -4056,16 +4302,10 @@ class MainWindow(QMainWindow):
 
         meeting_browse.clicked.connect(_browse_meeting_folder)
 
-        layout = pro
-        profiles_label = QLabel("PER-APP PROFILES (PRO)")
-        profiles_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(profiles_label)
-
         profiles_edit = QTextEdit()
         profiles_edit.setPlainText(app_profiles.format_lines(app_profiles.get_profiles()))
         profiles_edit.setPlaceholderText("code.exe => code=on, cleanup=off, language=en")
         profiles_edit.setFixedHeight(80)
-        layout.addWidget(profiles_edit)
 
         profiles_hint = QLabel(
             "One per line: program.exe => option=value, ... Options: mode (chat, "
@@ -4077,16 +4317,9 @@ class MainWindow(QMainWindow):
         )
         profiles_hint.setObjectName("settingsHint")
         profiles_hint.setWordWrap(True)
-        layout.addWidget(profiles_hint)
-
-        layout = pro
-        pro_tools_label = QLabel("PRO TOOLS")
-        pro_tools_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(pro_tools_label)
 
         code_checkbox = QCheckBox("Code dictation")
         code_checkbox.setChecked(hotkey_settings.get_code_dictation_enabled())
-        layout.addWidget(code_checkbox)
 
         code_hint = QLabel(
             'Say "camel case user name" to type userName, or "snake case", "pascal '
@@ -4096,11 +4329,9 @@ class MainWindow(QMainWindow):
         )
         code_hint.setObjectName("settingsHint")
         code_hint.setWordWrap(True)
-        layout.addWidget(code_hint)
 
         smart_checkbox = QCheckBox("Smart formatting")
         smart_checkbox.setChecked(hotkey_settings.get_smart_formatting_enabled())
-        layout.addWidget(smart_checkbox)
 
         smart_hint = QLabel(
             'Spoken emails, web addresses and numbers typed as written: "john at '
@@ -4108,12 +4339,6 @@ class MainWindow(QMainWindow):
         )
         smart_hint.setObjectName("settingsHint")
         smart_hint.setWordWrap(True)
-        layout.addWidget(smart_hint)
-
-        layout = files
-        caption_label = QLabel("CAPTION LINE LENGTH")
-        caption_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(caption_label)
 
         caption_spin = _NoWheelSpinBox()
         caption_spin.setRange(0, hotkey_settings.MAX_CAPTION_LINE_CHARS)
@@ -4121,7 +4346,6 @@ class MainWindow(QMainWindow):
         caption_spin.setValue(hotkey_settings.get_caption_line_chars())
         caption_spin.setSuffix(" characters")
         caption_spin.setMinimumHeight(36)
-        layout.addWidget(caption_spin)
 
         caption_hint = QLabel(
             "Long captions in an imported .srt or .vtt are split into cards of at most "
@@ -4130,14 +4354,10 @@ class MainWindow(QMainWindow):
         )
         caption_hint.setObjectName("settingsHint")
         caption_hint.setWordWrap(True)
-        layout.addWidget(caption_hint)
-
-        speakers_label = QLabel("SPEAKER LABELS (PRO)")
-        speakers_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(speakers_label)
 
         speakers_row = QHBoxLayout()
-        speaker_count_combo = _NoWheelComboBox()
+        speaker_count_combo = _SettingsComboBox()
+        speaker_count_combo.setMinimumHeight(36)
         speaker_count_combo.addItem("Detect", 0)
         for count in range(2, 9):
             speaker_count_combo.addItem(f"{count} speakers", count)
@@ -4149,7 +4369,6 @@ class MainWindow(QMainWindow):
         speaker_names_edit.setText(", ".join(hotkey_settings.get_speaker_names()))
         speakers_row.addWidget(speaker_count_combo)
         speakers_row.addWidget(speaker_names_edit, stretch=1)
-        layout.addLayout(speakers_row)
 
         speakers_hint = QLabel(
             "Used when you tick \"Label who is speaking\" while importing a file. "
@@ -4158,12 +4377,9 @@ class MainWindow(QMainWindow):
         )
         speakers_hint.setObjectName("settingsHint")
         speakers_hint.setWordWrap(True)
-        layout.addWidget(speakers_hint)
 
-        layout = privacy
-        offline_checkbox = QCheckBox("Offline mode: block all network use")
+        offline_checkbox = QCheckBox("Offline mode: no internet at all (Pro)")
         offline_checkbox.setChecked(hotkey_settings.get_offline_mode_enabled())
-        layout.addWidget(offline_checkbox)
 
         offline_hint = QLabel(
             "While on, VoxScribe cannot reach the internet at all: no launch ping, "
@@ -4172,20 +4388,18 @@ class MainWindow(QMainWindow):
         )
         offline_hint.setObjectName("settingsHint")
         offline_hint.setWordWrap(True)
-        layout.addWidget(offline_hint)
 
-        log_button = QPushButton("View connection log")
-        learn_button = QPushButton("Learn vocabulary from a folder")
+        log_button = QPushButton("View log")
+        learn_button = QPushButton("Learn words from a folder (Pro)")
+        learn_button.setProperty("oldName", "learn vocabulary from a folder")
         for button in (log_button, learn_button):
             button.setObjectName("secondaryButton")
             button.setCursor(Qt.PointingHandCursor)
-        layout.addWidget(log_button)
 
         learn_result = QLabel("")
         learn_result.setObjectName("settingsHint")
         learn_result.setWordWrap(True)
-        text.addWidget(learn_button)
-        text.addWidget(learn_result)
+        learn_result.hide()
 
         def _show_connection_log() -> None:
             self._open_connection_log(dialog)
@@ -4200,11 +4414,12 @@ class MainWindow(QMainWindow):
             added = len(merged) - len(current)
             vocab_edit.setText(", ".join(merged))
             learn_result.setText(
-                f"Added {added} term{'s' if added != 1 else ''} to your custom "
-                "vocabulary above. Review them, then press Save."
+                f"Added {added} term{'s' if added != 1 else ''} to the list "
+                "above. Review them, then press Save."
                 if added
                 else "No new terms found. Files are read on this PC only."
             )
+            learn_result.show()
 
         log_button.clicked.connect(_show_connection_log)
         learn_button.clicked.connect(_learn_vocabulary)
@@ -4232,16 +4447,8 @@ class MainWindow(QMainWindow):
         license_unlock_button.clicked.connect(_update_pro_tools_lock_state)
         license_remove_button.clicked.connect(_update_pro_tools_lock_state)
 
-
-        layout = audio
-        sound_checkbox = QCheckBox("Play a sound when recording starts/stops")
+        sound_checkbox = QCheckBox("Play a sound at start and stop")
         sound_checkbox.setChecked(hotkey_settings.get_sound_enabled())
-        layout.addWidget(sound_checkbox)
-
-        layout = audio
-        typing_delay_label = QLabel("TYPING DELAY (MS PER CHARACTER)")
-        typing_delay_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(typing_delay_label)
 
         typing_delay_spin = _NoWheelSpinBox()
         typing_delay_spin.setRange(
@@ -4250,78 +4457,50 @@ class MainWindow(QMainWindow):
         typing_delay_spin.setValue(hotkey_settings.get_typing_delay_ms())
         typing_delay_spin.setSuffix(" ms")
         typing_delay_spin.setMinimumHeight(36)
-        layout.addWidget(typing_delay_spin)
 
         typing_delay_hint = QLabel(
-            "How long VoxScribe pauses between typed characters. The default of 30 works "
-            "in most apps. Raise it if a rich-text editor or web chat box scrambles or "
-            "drops characters; lower it if you want text to appear faster."
+            "The pause between typed letters. A smaller number is faster. 30 works in "
+            "most apps. Use a bigger number if letters come out mixed up or missing."
         )
         typing_delay_hint.setObjectName("settingsHint")
         typing_delay_hint.setWordWrap(True)
-        layout.addWidget(typing_delay_hint)
 
-        layout = privacy
-        telemetry_checkbox = QCheckBox("Send anonymous usage pings (app version and OS only)")
+        telemetry_checkbox = QCheckBox("Send anonymous usage information")
         telemetry_checkbox.setChecked(hotkey_settings.get_telemetry_enabled())
-        layout.addWidget(telemetry_checkbox)
 
         telemetry_hint = QLabel(
-            "A tiny ping each time VoxScribe starts, the first time you dictate, and once on each "
-            "day you dictate, so I can see how many people use it. "
-            "No audio, text, word counts or personal data. Takes effect on the next launch."
+            "Sends when you start the app and the days you dictate, the features you "
+            "try, setup steps and choices, basic microphone and graphics card status, "
+            "error codes, and your app and Windows version, with a random ID. Never "
+            "your voice, your text or your name."
         )
         telemetry_hint.setObjectName("settingsHint")
         telemetry_hint.setWordWrap(True)
-        layout.addWidget(telemetry_hint)
-
-        excluded_label = QLabel("DISABLED APPS")
-        excluded_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(excluded_label)
 
         excluded_edit = QLineEdit()
         excluded_edit.setPlaceholderText("e.g. keepass.exe, bitwarden.exe")
         excluded_edit.setText(", ".join(hotkey_settings.get_excluded_apps()))
         excluded_edit.setMinimumHeight(36)
-        layout.addWidget(excluded_edit)
 
         excluded_hint = QLabel(
-            "VoxScribe won't record while one of these apps is focused, comma-"
-            "separated executable names, e.g. a password manager."
+            "VoxScribe won't record while you are in one of these apps, for example a "
+            "password manager. Put commas between the program names."
         )
         excluded_hint.setObjectName("settingsHint")
         excluded_hint.setWordWrap(True)
-        layout.addWidget(excluded_hint)
-
-        layout = about
-        stats_label = QLabel("STATISTICS")
-        stats_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(stats_label)
 
         sessions, words = hotkey_settings.get_stats()
         stats_value = QLabel(
             f"{sessions:,} dictation{'s' if sessions != 1 else ''} · {words:,} words"
         )
-        stats_value.setObjectName("settingsHint")
-        layout.addWidget(stats_value)
+        stats_value.setObjectName("settingsState")
 
-        layout = general
-        startup_label = QLabel("STARTUP")
-        startup_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(startup_label)
-
-        auto_start_checkbox = QCheckBox("Start VoxScribe automatically when Windows starts")
+        auto_start_checkbox = QCheckBox("Start VoxScribe when Windows starts")
         auto_start_checkbox.setChecked(hotkey_settings.get_auto_start())
-        layout.addWidget(auto_start_checkbox)
         open_window_checkbox = QCheckBox(
             "Open this window when you start VoxScribe yourself"
         )
         open_window_checkbox.setChecked(hotkey_settings.get_open_window_on_start())
-        layout.addWidget(open_window_checkbox)
-
-        appearance_label = QLabel("APPEARANCE")
-        appearance_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(appearance_label)
 
         appearance_combo = self._new_settings_combo()
         appearance_combo.addItem("Dark (default)", "dark")
@@ -4330,29 +4509,15 @@ class MainWindow(QMainWindow):
         appearance_combo.setCurrentIndex(
             max(0, appearance_combo.findData(hotkey_settings.get_appearance()))
         )
-        layout.addWidget(appearance_combo)
 
-        appearance_hint = QLabel("Takes effect after restarting VoxScribe.")
-        appearance_hint.setObjectName("settingsHint")
-        layout.addWidget(appearance_hint)
-
-        layout = about
-        version_label = QLabel("VERSION")
-        version_label.setObjectName("settingsSectionLabel")
-        layout.addWidget(version_label)
-        version_value = QLabel(f"VoxScribe {__version__}")
-        version_value.setObjectName("settingsHint")
-        layout.addWidget(version_value)
         update_button = QPushButton("Check for updates")
         update_button.setObjectName("secondaryButton")
         update_button.setCursor(Qt.PointingHandCursor)
         update_button.clicked.connect(lambda: self._start_update_check(manual=True))
-        layout.addWidget(update_button)
 
-        diagnostics_button = QPushButton("Copy diagnostics")
+        diagnostics_button = QPushButton("Copy")
         diagnostics_button.setObjectName("secondaryButton")
         diagnostics_button.setCursor(Qt.PointingHandCursor)
-        layout.addWidget(diagnostics_button)
         diagnostics_hint = QLabel(
             "Copies a short report (version, Windows, the last step VoxScribe reached, "
             "microphone and model) to paste into a bug report. No audio or text. "
@@ -4360,18 +4525,16 @@ class MainWindow(QMainWindow):
         )
         diagnostics_hint.setObjectName("settingsHint")
         diagnostics_hint.setWordWrap(True)
-        layout.addWidget(diagnostics_hint)
 
         def _copy_diagnostics() -> None:
             QApplication.clipboard().setText(self._diagnostics_text())
             diagnostics_button.setText("Copied")
-            QTimer.singleShot(1800, lambda: diagnostics_button.setText("Copy diagnostics"))
+            QTimer.singleShot(1800, lambda: diagnostics_button.setText("Copy"))
 
         diagnostics_button.clicked.connect(_copy_diagnostics)
 
         def _apply() -> None:
             changes = []
-
 
             new_key = combo.currentData()
             if new_key != self._hotkey:
@@ -4557,10 +4720,10 @@ class MainWindow(QMainWindow):
             if new_vocabulary != hotkey_settings.get_custom_vocabulary():
                 hotkey_settings.set_custom_vocabulary(new_vocabulary)
                 changes.append(
-                    f"Custom vocabulary updated ({len(new_vocabulary)} term"
+                    f"Custom words updated ({len(new_vocabulary)} term"
                     f"{'s' if len(new_vocabulary) != 1 else ''})."
                     if new_vocabulary
-                    else "Custom vocabulary cleared."
+                    else "Custom words cleared."
                 )
 
             _remember_pack_checks()
@@ -4568,7 +4731,7 @@ class MainWindow(QMainWindow):
             if new_packs != hotkey_settings.get_enabled_packs():
                 hotkey_settings.set_enabled_packs(new_packs)
                 changes.append(
-                    f"Term packs on: {len(new_packs)}." if new_packs else "Term packs off."
+                    f"Word packs on: {len(new_packs)}." if new_packs else "Word packs off."
                 )
 
             new_replacements = replacements.parse_replacements_text(replacements_edit.toPlainText())
@@ -4757,9 +4920,9 @@ class MainWindow(QMainWindow):
             if [a.lower() for a in new_excluded_apps] != hotkey_settings.get_excluded_apps():
                 hotkey_settings.set_excluded_apps(new_excluded_apps)
                 changes.append(
-                    f"Disabled apps updated ({len(new_excluded_apps)})."
+                    f"Apps where VoxScribe stays off: {len(new_excluded_apps)}."
                     if new_excluded_apps
-                    else "Disabled apps list cleared."
+                    else "VoxScribe now works in every app."
                 )
 
             hotkey_settings.set_open_window_on_start(open_window_checkbox.isChecked())
@@ -4783,140 +4946,369 @@ class MainWindow(QMainWindow):
                     4000,
                 )
 
-        # ---- Navigation aids: folded long hints, search, unsaved-changes state.
-        # Hints that are rewritten while the page is open keep their full text.
-        live_labels = {
-            license_status_label, license_benefits_label, license_compare_label,
-            model_hint, gpu_hint, packs_hint, teach_hint, snippets_hint,
-            templates_hint, word_lists_result, learn_result,
-            mic_test_status, stats_value, version_value,
-        }  # fmt: skip
+        # ---- Placing: one line per setting, rare ones in closed rows.
 
-        class _Fold(QObject):
-            """Shows the first sentence of a long hint; a click shows the rest."""
+        def _fit(box: QComboBox, width: int = 250) -> QComboBox:
+            """Same width for every list. The open list still shows full names."""
+            box.setFixedWidth(width)
+            view = box.view()
+            view.setMinimumWidth(max(width, view.sizeHintForColumn(0) + 64))
+            box.setToolTip(box.currentText())
+            box.currentTextChanged.connect(box.setToolTip)
+            return box
 
-            def __init__(self, label: QLabel, short: str, full: str) -> None:
-                super().__init__(label)
-                self.label, self.short, self.full = label, short, full
-                self.open = False
-                label.setText(short)
-                label.setCursor(Qt.PointingHandCursor)
-                label.setToolTip("Click to read more")
-                label.installEventFilter(self)
+        for spin in (caption_spin, typing_delay_spin):
+            spin.setFixedWidth(250)
 
-            def toggle(self, want: bool | None = None) -> None:
-                self.open = (not self.open) if want is None else want
-                self.label.setText(self.full if self.open else self.short)
-                self.label.setToolTip("Click to fold" if self.open else "Click to read more")
+        def _changed_note(box: QComboBox, saved) -> QLabel:  # noqa: ANN001
+            """Says "restart" only once the person picks something else."""
+            note = QLabel("Takes effect after you restart VoxScribe.")
+            note.setObjectName("settingsHint")
+            note.setVisible(False)
+            box.currentIndexChanged.connect(
+                lambda _i: note.setVisible(box.currentData() != saved)
+            )
+            return note
 
-            def eventFilter(self, obj, event) -> bool:  # noqa: ANN001, N802
-                if event.type() == QEvent.MouseButtonRelease:
-                    self.toggle()
-                    return True
-                return False
+        def _button_row(*buttons: QPushButton) -> QHBoxLayout:
+            line = QHBoxLayout()
+            for button in buttons:
+                line.addWidget(button)
+            line.addStretch(1)
+            return line
 
-        folds: dict[QLabel, _Fold] = {}
-        for hint in dialog.findChildren(QLabel, "settingsHint"):
-            full = hint.text()
-            if hint in live_labels or len(full) < 150 or "\n" in full:
-                continue
-            cut = full.find(". ", 30)
-            if cut == -1 or cut > 150:
-                cut = full.rfind(" ", 0, 110)
-                short = full[:cut].rstrip(",;:") + "..." if cut > 0 else full
-            else:
-                short = full[: cut + 1]
-            if short != full:
-                folds[hint] = _Fold(hint, short + "  More", full + "  Less")
+        # General
+        general.add(_SettingsRow(
+            "Dictation key", _fit(combo), "The key you use in any app to talk.",
+            below=(hotkey_hint,), old_names="hold-to-talk hotkey shortcut",
+        ))  # fmt: skip
+        general.add(_SettingsRow(
+            "How it works", _fit(talk_mode_combo),
+            "Hold: keep the key down while you talk, and let go to type it. "
+            "Press: one press starts, another press stops.",
+            old_names="talk mode hold toggle",
+        ))  # fmt: skip
+        general.add(_SettingsRow("Try harder key", _fit(redo_key_combo), redo_hint))
 
-        # Collapsible groups: each small-caps heading folds the controls under it.
-        # On long pages only the first group starts open; search opens what it finds.
-        class _Group(QObject):
-            def __init__(self, label: QLabel, widgets: list[QWidget], is_open: bool) -> None:
-                super().__init__(label)
-                self.label, self.widgets = label, widgets
-                self.base = label.text()
-                self.everything: set[QWidget] = set()
-                for w in widgets:
-                    self.everything.add(w)
-                    self.everything.update(w.findChildren(QWidget))
-                self.hidden: set[QWidget] = set()
-                self.is_open = True
-                label.setCursor(Qt.PointingHandCursor)
-                label.installEventFilter(self)
-                self.set_open(is_open)
+        # Three keys are set where their other choices are. Shown here too, so
+        # every key VoxScribe can use is in one list.
+        other_keys: dict[str, QLabel] = {}
 
-            def set_open(self, want: bool) -> None:
-                if want == self.is_open and self.label.text() != self.base:
-                    return
-                self.is_open = want
-                if want:
-                    for w in self.hidden:
-                        w.show()
-                    self.hidden.clear()
-                else:
-                    for w in self.widgets:
-                        if not w.isHidden():
-                            self.hidden.add(w)
-                            w.hide()
-                self.label.setText(("▾  " if want else "▸  ") + self.base)
-                self.label.setToolTip("Click to fold" if want else "Click to open")
-                _sync_expand_button()
+        def _key_from_elsewhere(name: str, link: str, what: str) -> _SettingsRow:
+            value = QLabel("")
+            value.setObjectName("settingsState")
+            other_keys[link] = value
+            change = QPushButton("Change")
+            change.setObjectName("secondaryButton")
+            change.setCursor(Qt.PointingHandCursor)
+            change.setAccessibleName(f"Change the {name}")
+            change.clicked.connect(lambda: _open_key(link))
+            holder = QWidget()
+            line = QHBoxLayout(holder)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(12)
+            line.addWidget(value)
+            line.addWidget(change)
+            return _SettingsRow(name, holder, what)
 
-            def eventFilter(self, obj, event) -> bool:  # noqa: ANN001, N802
-                if event.type() == QEvent.MouseButtonRelease:
-                    self.set_open(not self.is_open)
-                    return True
-                return False
-
-        def _widgets_of(item) -> list[QWidget]:  # noqa: ANN001
-            if item.widget() is not None:
-                return [item.widget()]
-            inner = item.layout()
-            found: list[QWidget] = []
-            if inner is not None:
-                for j in range(inner.count()):
-                    found += _widgets_of(inner.itemAt(j))
-            return found
-
-        groups_by_section: list[list[_Group]] = []
-
-        def _sync_expand_button() -> None:
-            current = section_stack.currentIndex()
-            if not 0 <= current < len(groups_by_section) or not groups_by_section[current]:
-                expand_button.hide()
+        def _open_key(link: str) -> None:
+            if link == "second":
+                _go_to(second_key_combo)
                 return
-            expand_button.show()
-            all_open = all(g.is_open for g in groups_by_section[current])
-            expand_button.setText("Collapse all" if all_open else "Expand all")
+            # Leaving Settings asks first if something is not saved.
+            page = PAGE_ASSISTANT if link == "ask" else PAGE_TRANSLATE
+            QTimer.singleShot(0, lambda: self._switch_page(page))
 
-        def _toggle_all() -> None:
-            groups = groups_by_section[section_stack.currentIndex()]
-            want = not all(g.is_open for g in groups)
-            for g in groups:
-                g.set_open(want)
+        keys_fold = general.add(_SettingsFold("More keys", (
+            _SettingsRow("Hands-free key (Pro)", _fit(hands_free_key_combo), hands_free_hint),
+            _SettingsRow("Notes inbox key", _fit(inbox_key_combo), inbox_hint),
+            QLabel("Notes inbox file"),
+            inbox_row,
+            _key_from_elsewhere(
+                "Ask key (Pro)", "ask",
+                "Select text in any app, hold this key and say what to change. "
+                "Set on the Assistant page.",
+            ),
+            _key_from_elsewhere(
+                "Translate key (Pro)", "translate",
+                "Speak one language and type another. Set on the Translate page.",
+            ),
+            _key_from_elsewhere(
+                "Second language key (Pro)", "second",
+                "Dictate in your other language. Set in Speech.",
+            ),
+        ), "your keys hotkeys"))  # fmt: skip
+        general.gap()
+        meetings_fold = general.add(_SettingsFold("Meeting notes", (
+            meetings_row, meeting_loopback_checkbox, meetings_hint,
+        ), "meeting notes folder"))  # fmt: skip
+        startup_fold = general.add(
+            _SettingsFold("Startup", (auto_start_checkbox, open_window_checkbox))
+        )
+        general.add(_SettingsRow(
+            "Appearance", _fit(appearance_combo),
+            below=(_changed_note(appearance_combo, hotkey_settings.get_appearance()),),
+            old_names="theme dark light",
+        ))  # fmt: skip
 
-        section_layouts = [
-            general_layout, speech_layout, audio_layout, text_layout,
-            pro_layout, files_layout, privacy_layout, about_layout,
-        ]  # fmt: skip
-        for page_layout in section_layouts:
-            heads: list[tuple[QLabel, list[QWidget]]] = []
-            for k in range(page_layout.count()):
-                item = page_layout.itemAt(k)
-                w = item.widget()
-                if w is not None and w.objectName() == "settingsSectionLabel":
-                    heads.append((w, []))
-                elif heads:
-                    heads[-1][1].extend(_widgets_of(item))
-            built: list[_Group] = []
-            if len(heads) >= 4:
-                for n, (head, members) in enumerate(heads):
-                    built.append(_Group(head, members, n == 0))
-            groups_by_section.append(built)
-        section_stack.currentChanged.connect(lambda _i: _sync_expand_button())
-        expand_button.clicked.connect(_toggle_all)
-        _sync_expand_button()
+        # Speech
+        speech.add(_SettingsRow(
+            "Language I speak", _fit(language_combo),
+            "Pick your language for the best result. Auto-detect guesses it every time.",
+            old_names="dictation language",
+        ))  # fmt: skip
+        speech.add(_SettingsRow(translate_checkbox, None, translate_hint))
+        speech.add(_SettingsRow(
+            "Speech model", _fit(engine_combo, 300), engine_hint,
+            below=(_changed_note(engine_combo, hotkey_settings.get_speech_engine()),),
+            old_names="speech engine",
+        ))  # fmt: skip
+        speech.gap()
+        models_fold = speech.add(
+            _SettingsFold("Add or remove models", (models_box,), "speech engine download")
+        )
+        whisper_fold = speech.add(_SettingsFold("Whisper: faster or more accurate", (
+            model_combo, model_hint, speed_row,
+        ), "whisper model size"))  # fmt: skip
+        gpu_fold = speech.add(_SettingsFold("Graphics card", (
+            gpu_checkbox, gpu_hint,
+        ), "gpu acceleration use my graphics card"))  # fmt: skip
+        second_fold = speech.add(_SettingsFold("Second language key (Pro)", (
+            _SettingsRow("Key", _fit(second_key_combo), line_up=False),
+            _SettingsRow("Language", _fit(second_language_combo), line_up=False),
+            second_hint,
+        )))  # fmt: skip
+
+        # Audio
+        audio.add(_SettingsRow(
+            "Microphone", _fit(mic_combo),
+            "Auto-detect uses the microphone Windows uses. Pick one here if it is the wrong one.",
+        ))  # fmt: skip
+        mic_test_button.setAccessibleName("Test my microphone")
+        audio.add(_SettingsRow(
+            "Test my microphone", mic_test_button, below=(mic_level_bar, mic_test_status),
+        ))  # fmt: skip
+        audio.add(_SettingsRow(keep_ready_checkbox, None, keep_ready_hint))
+        audio.add(_SettingsRow(sound_checkbox))
+        audio.add(_SettingsRow(read_back_checkbox, None, read_back_hint))
+        audio.add(_SettingsRow(
+            "Typing speed", typing_delay_spin, typing_delay_hint, old_names="typing delay",
+        ))  # fmt: skip
+
+        # Text
+        text.add(_SettingsRow(
+            cleanup_checkbox, None,
+            'Takes out "um", "uh" and "you know", and words you said twice by accident.',
+            old_names="clean up filler words like",
+        ))  # fmt: skip
+        text.add(_SettingsRow(
+            voice_commands_checkbox, None, voice_commands_hint, old_names="punctuation by voice",
+        ))  # fmt: skip
+        text.add(_SettingsRow(form_fill_checkbox, None, form_fill_hint))
+        text.add(_SettingsRow("Mode", _fit(mode_combo), mode_hint, old_names="dictation mode"))
+        text.add(_SettingsRow(
+            auto_modes_checkbox, None,
+            "VoxScribe picks the mode from the app you are in: Chat in chat apps, Email in "
+            "Outlook, Code in code editors, Notes in Word and Notepad. Other apps use the "
+            "mode above.",
+            old_names="switch modes by app automatically",
+        ))  # fmt: skip
+        text.gap()
+        words_fold = text.add(_SettingsFold("My names and special words", (
+            vocab_edit, vocab_hint, _button_row(learn_button), learn_result,
+        ), "custom words custom vocabulary"))  # fmt: skip
+        packs_fold = text.add(_SettingsFold("Word packs", (
+            packs_box, import_pack_row, packs_hint,
+        ), "term packs"))  # fmt: skip
+        replacements_fold = text.add(
+            _SettingsFold("Word replacements", (replacements_edit, replacements_hint))
+        )
+        teach_button.setAccessibleName("Teach it your voice")
+        teach_fold = text.add(_SettingsFold("Teach it your voice", (
+            teach_hint, teach_row,
+        ), "teach voxscribe your voice accent"))  # fmt: skip
+        backup_fold = text.add(_SettingsFold("Back up my words", (
+            word_lists_result, word_lists_row,
+        ), "export my words import my words"))  # fmt: skip
+        rare_text = (
+            window_context_checkbox, send_it_checkbox, unsure_checkbox,
+            arabic_terms_checkbox, spoken_formats_checkbox,
+        )  # fmt: skip
+        options_fold = text.add(_SettingsFold("More options", (
+            _SettingsRow(window_context_checkbox, None, window_context_hint),
+            _SettingsRow(send_it_checkbox, None, send_it_hint),
+            _SettingsRow(unsure_checkbox, None, unsure_hint),
+            _SettingsRow(
+                arabic_terms_checkbox, None, arabic_terms_hint,
+                old_names="write english work words in english letters",
+            ),
+            _SettingsRow(
+                spoken_formats_checkbox, None, spoken_formats_hint,
+                old_names="spoken formats for the packs",
+            ),
+        )))  # fmt: skip
+
+        # Pro
+        benefits_button = QPushButton("See what Pro adds")
+        benefits_button.setObjectName("secondaryButton")
+        benefits_button.setCursor(Qt.PointingHandCursor)
+        benefits_button.setCheckable(True)
+        benefits_button.toggled.connect(license_benefits_label.setVisible)
+        benefits_button.toggled.connect(
+            lambda on: benefits_button.setText("Hide" if on else "See what Pro adds")
+        )
+        license_benefits_label.hide()
+        status_buttons = QWidget()
+        status_line = QHBoxLayout(status_buttons)
+        status_line.setContentsMargins(0, 0, 0, 0)
+        status_line.addWidget(benefits_button)
+        status_line.addWidget(license_remove_button)
+        pro.add(_SettingsRow(
+            license_status_label, status_buttons, below=(license_benefits_label,),
+            line_up=False,
+        ))  # fmt: skip
+        buy_row = pro.add(
+            _SettingsRow("One payment, no subscription", license_buy_button, line_up=False)
+        )
+        key_row = QFrame()
+        key_row.setObjectName("settingsRow")
+        key_line = QHBoxLayout(key_row)
+        key_line.setContentsMargins(0, 7, 4, 8)
+        key_line.setSpacing(12)
+        key_line.addWidget(license_key_edit, stretch=1)
+        key_line.addWidget(license_unlock_button)
+        pro.add(key_row)
+
+        def _show_license_rows(free: bool) -> None:
+            buy_row.setVisible(free)
+            key_row.setVisible(free)
+            benefits_button.setVisible(free)
+            if not free:
+                benefits_button.setChecked(False)
+            license_remove_button.setVisible(not free)
+
+        pro.gap()
+        snippets_fold = pro.add(_SettingsFold("Snippets", (snippets_edit, snippets_hint)))
+        templates_fold = pro.add(
+            _SettingsFold("Fill-in templates", (templates_edit, templates_hint))
+        )
+        profiles_fold = pro.add(_SettingsFold("Settings for each app", (
+            profiles_edit, profiles_hint,
+        ), "per-app profiles"))  # fmt: skip
+        code_fold = pro.add(_SettingsFold("Code and smart formatting", (
+            _SettingsRow(code_checkbox, None, code_hint),
+            _SettingsRow(smart_checkbox, None, smart_hint),
+        ), "pro tools"))  # fmt: skip
+
+        # Files
+        files.add(_SettingsRow("Caption line length", caption_spin, caption_hint))
+        speakers_fold = files.add(
+            _SettingsFold("Speaker labels (Pro)", (speakers_row, speakers_hint))
+        )
+
+        # Privacy. What is sent stays in full view, never behind a click.
+        privacy.add(_SettingsRow(
+            offline_checkbox, None, offline_hint, old_names="block all network use",
+        ))  # fmt: skip
+        log_button.setAccessibleName("View connection log")
+        privacy.add(_SettingsRow(
+            "See every connection it made (Pro)", log_button, old_names="view connection log",
+        ))  # fmt: skip
+        privacy.add(_SettingsRow(telemetry_checkbox, below=(telemetry_hint,)))
+        excluded_fold = privacy.add(_SettingsFold("Apps where VoxScribe stays off", (
+            excluded_edit, excluded_hint,
+        ), "disabled apps excluded"))  # fmt: skip
+
+        # About
+        about.add(_SettingsRow(
+            f"VoxScribe {__version__}", update_button, line_up=False, old_names="version update",
+        ))  # fmt: skip
+        diagnostics_button.setAccessibleName("Copy the report")
+        about.add(_SettingsRow(
+            "Need help? Copy a report to paste in an email", diagnostics_button,
+            diagnostics_hint, old_names="copy diagnostics",
+        ))  # fmt: skip
+        about.add(_SettingsRow("So far", stats_value, line_up=False, old_names="statistics"))
+
+        # What opens each closed part, so search and links can reach inside it.
+        openers: dict[QWidget, QPushButton] = {license_benefits_label: benefits_button}
+        for fold in dialog.findChildren(_SettingsFold):
+            openers[fold.body] = fold.head
+        for row in dialog.findChildren(_SettingsRow):
+            if row.help_label is not None:
+                openers[row.help_label] = row.help_button
+
+        def _count(n: int, empty: str = "None yet") -> str:
+            return str(n) if n else empty
+
+        def _refresh_states() -> None:
+            """What each closed row says on the right, from what is on screen now."""
+            elsewhere = {
+                "ask": hotkey_settings.get_ask_hotkey(),
+                "translate": hotkey_settings.get_translate_hotkey(),
+                "second": second_key_combo.currentData(),
+            }
+            for link, key in elsewhere.items():
+                other_keys[link].setText(key.upper() if key else "Off")
+            keys = [hands_free_key_combo.currentData(), inbox_key_combo.currentData()]
+            keys += elsewhere.values()
+            keys_on = sum(1 for key in keys if key)
+            keys_fold.set_state(f"{keys_on} of {len(keys)} on" if keys_on else "All off")
+            meetings_fold.set_state(Path(meeting_folder_edit.text().strip()).name)
+            startup_fold.set_state(
+                "Starts with Windows" if auto_start_checkbox.isChecked() else "You start it"
+            )
+            ready = sum(1 for model in engines.MODELS.values() if engines.is_ready(model))
+            models_fold.set_state(f"{ready} of {len(engines.MODELS)} downloaded")
+            whisper_fold.set_state(model_combo.currentText().split(":")[0])
+            if gpu_info.gpu_count == 0:
+                gpu_fold.set_state("No NVIDIA card found")
+            else:
+                gpu_fold.set_state("On" if gpu_checkbox.isChecked() else "Off")
+            second_key = second_key_combo.currentData()
+            second_fold.set_state(second_key.upper() if second_key else "Off")
+            words_fold.set_state(_count(len(_vocabulary_in_box())))
+            packs_on = sum(1 for check in pack_checks.values() if check.isChecked())
+            packs_fold.set_state(f"{packs_on} on" if packs_on else "None on")
+            replacements_fold.set_state(
+                _count(len(replacements.parse_replacements_text(replacements_edit.toPlainText())))
+            )
+            options_on = sum(1 for check in rare_text if check.isChecked())
+            options_fold.set_state(f"{options_on} of {len(rare_text)} on")
+            excluded = [a for a in excluded_edit.text().split(",") if a.strip()]
+            excluded_fold.set_state(_count(len(excluded), "None"))
+            speakers_fold.set_state(
+                speaker_count_combo.currentText()
+                if speaker_count_combo.currentData()
+                else "Counts them itself"
+            )
+            if hotkey_license.is_pro():
+                snippets_fold.set_state(_count(len(_snippet_lines(snippets_edit.toPlainText()))))
+                templates_fold.set_state(
+                    _count(len(templates.parse_lines(templates_edit.toPlainText())))
+                )
+                profiles_fold.set_state(
+                    _count(len(app_profiles.parse_lines(profiles_edit.toPlainText())))
+                )
+                tools = [c.isChecked() for c in (code_checkbox, smart_checkbox)]
+                code_fold.set_state(f"{sum(tools)} of 2 on" if any(tools) else "Off")
+            else:
+                for fold in (snippets_fold, templates_fold, profiles_fold, code_fold):
+                    fold.set_state("Pro")
+
+        teach_fold.set_state("About 3 minutes")
+        backup_fold.set_state("Export or import")
+        notify["states"] = _refresh_states
+        license_unlock_button.clicked.connect(_refresh_states)
+        license_remove_button.clicked.connect(_refresh_states)
+        _refresh_license_ui()
+        _refresh_states()
+
+        def _show_shift_note() -> None:
+            hotkey_hint.setVisible(combo.currentData() in hotkey_settings.HOLD_DELAY_HOTKEYS)
+
+        combo.currentIndexChanged.connect(_show_shift_note)
+        _show_shift_note()
 
         dirty = {"v": False}
 
@@ -4931,10 +5323,15 @@ class MainWindow(QMainWindow):
 
         def _mark_dirty(*_args) -> None:  # noqa: ANN002
             _set_dirty(True)
+            _refresh_states()
+
+        notify["edited"] = _mark_dirty
 
         for widget in dialog.findChildren(QWidget):
             if widget is search_edit or widget is license_key_edit:
                 continue
+            if widget in pack_checks.values():
+                continue  # these come and go, so _fill_packs connects them
             if isinstance(widget, QCheckBox):
                 widget.toggled.connect(_mark_dirty)
             elif isinstance(widget, QComboBox):
@@ -4942,7 +5339,8 @@ class MainWindow(QMainWindow):
             elif isinstance(widget, QSpinBox):
                 widget.valueChanged.connect(_mark_dirty)
             elif isinstance(widget, QLineEdit):
-                widget.textEdited.connect(_mark_dirty)
+                # Not textEdited: Browse and Learn fill these boxes from code too.
+                widget.textChanged.connect(_mark_dirty)
             elif isinstance(widget, (QTextEdit, QPlainTextEdit)):
                 widget.textChanged.connect(_mark_dirty)
 
@@ -4975,6 +5373,17 @@ class MainWindow(QMainWindow):
         results.setFocusPolicy(Qt.NoFocus)
         results.hide()
 
+        long_texts = ("settingsHint", "settingsHelp")
+
+        def _findable(w: QWidget, area: QWidget) -> bool:
+            """Closed rows and closed help still count. Anything hidden because
+            it does not apply, such as Get Pro with Pro unlocked, does not."""
+            while w is not None and w is not area:
+                if w.isHidden() and (w not in openers or openers[w].isHidden()):
+                    return False
+                w = w.parentWidget()
+            return True
+
         def _search_index(query: str) -> list[tuple[int, QWidget, str]]:
             found: list[tuple[int, QWidget, str]] = []
             needle = query.lower()
@@ -4983,23 +5392,22 @@ class MainWindow(QMainWindow):
                 for w in area.findChildren(QWidget):
                     if w in (search_edit, license_key_edit):
                         continue
-                    if w.isHidden() and not any(
-                        w in g.everything and not g.is_open for g in groups_by_section[i]
-                    ):
+                    if not _findable(w, area):
                         continue
                     if isinstance(w, QLabel):
-                        if w.objectName() in ("settingsPageTitle", "settingsPageSubtitle"):
+                        if w.objectName() in ("settingsPageTitle", "settingsState"):
                             continue
-                        text = folds[w].full if w in folds else w.text()
+                        text = w.text()
                     elif isinstance(w, (QCheckBox, QPushButton)):
                         text = w.text()
                     else:
                         continue
                     flat = " ".join(text.split())
-                    if len(flat) > 2 and needle in flat.lower():
+                    searchable = f"{flat} {w.property('oldName') or ''}".lower()
+                    if len(flat) > 2 and needle in searchable:
                         found.append((i, w, flat))
             # Setting names and controls first, long descriptions after.
-            found.sort(key=lambda row: (row[1].objectName() == "settingsHint", len(row[2])))
+            found.sort(key=lambda row: (row[1].objectName() in long_texts, len(row[2])))
             return found[:14]
 
         def _refresh_results(query: str) -> None:
@@ -5026,21 +5434,56 @@ class MainWindow(QMainWindow):
             data = item.data(Qt.UserRole) if item is not None else None
             if not data:
                 return
-            index, target = data
             results.hide()
+            _go_to(data[1])
+
+        def _go_to(target: QWidget) -> None:
+            """Opens the right page and group, scrolls there and lights it up."""
+            index = next(
+                i for i in range(section_stack.count())
+                if section_stack.widget(i).isAncestorOf(target)
+            )  # fmt: skip
             _show_section(index)
-            for g in groups_by_section[index]:
-                if target in g.everything and not g.is_open:
-                    g.set_open(True)
-            if target in folds:
-                folds[target].toggle(True)
             area = section_stack.widget(index)
-            area.ensureWidgetVisible(target, 0, 120)
+            part = target
+            while part is not None and part is not area:
+                if part in openers:
+                    openers[part].setChecked(True)
+                part = part.parentWidget()
+            if target in openers.values():
+                target.setChecked(True)
+
+            def _scroll() -> None:
+                try:
+                    content = area.widget()
+                    part = target.parentWidget()
+                    while part is not None and part is not area:
+                        if part.layout() is not None:
+                            part.updateGeometry()
+                            part.layout().activate()
+                        part = part.parentWidget()
+                    needed = content.layout().heightForWidth(content.width())
+                    if content.height() < needed:
+                        content.resize(content.width(), needed)
+                    top = target.mapTo(content, target.rect().topLeft()).y()
+                    area.verticalScrollBar().setValue(max(0, top - 60))
+                except RuntimeError:  # Settings was closed meanwhile
+                    pass
+
+            _scroll()
+            QTimer.singleShot(60, _scroll)  # again once a group just opened has its height
             previous_style = target.styleSheet()
             target.setStyleSheet(
                 f"background: rgba(62, 207, 142, 70); border-radius: 6px; {previous_style}"
             )
-            QTimer.singleShot(1600, lambda: target.setStyleSheet(previous_style))
+
+            def _unlight() -> None:
+                try:
+                    target.setStyleSheet(previous_style)
+                except RuntimeError:
+                    pass
+
+            QTimer.singleShot(1600, _unlight)
 
         search_edit.textChanged.connect(_refresh_results)
         results.itemClicked.connect(_jump)
@@ -5093,6 +5536,15 @@ class MainWindow(QMainWindow):
             self._settings_nav_button.setChecked(False)
             self._switch_page(previous_index)
 
+        places = {
+            "packs": packs_fold.head, "words": words_fold.head,
+            "replacements": replacements_fold.head, "formats": spoken_formats_checkbox,
+            "mode": mode_combo, "profiles": profiles_fold.head,
+            "commands": voice_commands_checkbox, "forms": form_fill_checkbox,
+            "redo": redo_key_combo, "second": second_fold.head,
+            "snippets": snippets_fold.head,
+        }  # fmt: skip
+        self._settings_go_to = lambda name: _go_to(places[name])
         self._settings_close = _close
         cancel_button.clicked.connect(lambda: _close(False))
         def _save_and_stay() -> None:
@@ -5164,6 +5616,15 @@ class MainWindow(QMainWindow):
                 self._apply_voice_field(dialog.chosen_field)
             if dialog.chosen_app:
                 self._apply_voice_app(dialog.chosen_app)
+            if dialog.wants_toggle:
+                hotkey_settings.set_talk_mode("toggle")
+                kits.set_suggested_kit("accessibility")
+                self._set_status(
+                    f"Press {self._hotkey.upper()} once to start and once to stop", "ready"
+                )
+            elif dialog.chosen_field in kits.FIELD_KITS:
+                kits.set_suggested_kit(kits.FIELD_KITS[dialog.chosen_field])
+            self._refresh_kits_page()
             dialog.deleteLater()
             if result == 2:
                 self._show_and_raise()
@@ -5474,12 +5935,11 @@ class MainWindow(QMainWindow):
 
     def _quit_app(self) -> None:
         if self._meeting.state == MEETING_RECORDING:
-            answer = QMessageBox.question(
+            if not _ask_yes(
                 self,
                 "A meeting is being recorded",
                 "Quit now? The recording is kept for a week but no notes are written.",
-            )
-            if answer != QMessageBox.Yes:
+            ):
                 return
         self._meeting.shutdown()
         if self._hands_free is not None:
@@ -5514,6 +5974,12 @@ class MainWindow(QMainWindow):
         self.status_pill.set_status(text, kind)
         self.files_status_pill.set_status(text, kind)
 
+    def _set_idle_status(self, text: str) -> None:
+        """A confirmation for something clicked on the page. Never covers
+        "Loading", "Recording" or "Transcribing" while one of them is true."""
+        if self.status_pill.kind in ("ready", "error"):
+            self._set_status(text, "ready")
+
     def _set_record_button_recording(self, is_recording: bool) -> None:
         """Flips the record button's `recording` dynamic property, which the
         QSS in MAIN_STYLESHEET uses to swap it from accent-violet (idle) to
@@ -5539,6 +6005,7 @@ class MainWindow(QMainWindow):
         self._refresh_area_buttons(
             self.transcript_area, (self.save_button, self.copy_button, self.clear_button)
         )
+        self._show_feature_cards(self.transcript_area.document().isEmpty())
 
     def _update_files_buttons(self) -> None:
         self._refresh_area_buttons(
@@ -6008,7 +6475,7 @@ class MainWindow(QMainWindow):
             # and Whisper turns that into words nobody said.
             self._set_status(
                 f"Hands-free not started: {missing} is not connected. Connect it, or "
-                "choose another mic in Settings, Microphone",
+                "choose another mic in Settings, Audio",
                 "error",
             )
             self._indicator.flash_error("Your mic is not connected", 3000)
@@ -6248,7 +6715,7 @@ class MainWindow(QMainWindow):
         if "device" in message.lower():
             # Never switch to another mic quietly: a far-off laptop mic hears
             # the room, and Whisper turns that noise into words.
-            message = f"could not open {mic}. Choose your mic in Settings, Microphone"
+            message = f"could not open {mic}. Choose your mic in Settings, Audio"
         self._set_status(f"Hands-free stopped: {message}", "error")
         self._indicator.set_resting("")
         self._indicator.flash_error("Hands-free stopped", 2500)
@@ -6491,6 +6958,43 @@ class MainWindow(QMainWindow):
         self._worker.failed.connect(self._on_transcribe_failed)
         self._worker.start()
 
+    def _refresh_mode_box(self) -> None:
+        """Fills the Mode list from the saved settings."""
+        is_pro = hotkey_license.is_pro()
+        mode = hotkey_settings.get_mode()
+        choice = modes.page_choice(mode, hotkey_settings.get_auto_modes_enabled(), is_pro)
+        automatic = "Automatic, by app" if is_pro else "Automatic, by app (Pro)"
+        if choice == modes.AUTO_CHOICE and mode != modes.DEFAULT_MODE:
+            automatic += f", else {modes.MODE_LABELS[mode].split(' (')[0]}"
+        self.mode_box.clear()
+        self.mode_box.addItem(automatic, modes.AUTO_CHOICE)
+        for name, label in modes.MODE_LABELS.items():
+            short = label.split(" (")[0]
+            needs_pro = name in modes.PRO_MODES and not is_pro
+            self.mode_box.addItem(f"{short} (Pro)" if needs_pro else short, name)
+        for row in range(self.mode_box.count()):
+            name = self.mode_box.itemData(row)
+            self.mode_box.setItemData(row, MODE_HINTS[name], Qt.ToolTipRole)
+            if not is_pro and (name == modes.AUTO_CHOICE or name in modes.PRO_MODES):
+                self.mode_box.model().item(row).setEnabled(False)
+        self.mode_box.setCurrentIndex(self.mode_box.findData(choice))
+        self.mode_box.setToolTip(MODE_HINTS[choice])
+
+    def _on_mode_picked(self, _row: int) -> None:
+        choice = self.mode_box.currentData()
+        is_pro = hotkey_license.is_pro()
+        auto = hotkey_settings.get_auto_modes_enabled()
+        new = modes.from_page_choice(choice, auto, is_pro)
+        if new is None or choice == modes.page_choice(hotkey_settings.get_mode(), auto, is_pro):
+            self._refresh_mode_box()
+            return
+        hotkey_settings.set_mode(new[0])
+        hotkey_settings.set_auto_modes_enabled(new[1])
+        if choice != modes.DEFAULT_MODE:
+            firstrun.feature("dictation_mode")
+        self._refresh_mode_box()
+        self._set_idle_status(MODE_HINTS[choice])
+
     def _mode_badge(self) -> str:
         """The mode's name for the recording pill, or "" for the default mode."""
         mode = getattr(self, "_recording_mode", modes.DEFAULT_MODE)
@@ -6534,19 +7038,21 @@ class MainWindow(QMainWindow):
         menu.exec(self.transcript_area.mapToGlobal(pos))
         menu.deleteLater()
 
+    def _fix_selected_word(self) -> None:
+        """The "Fix a word" button: starts from the selected words, if any."""
+        selected = self.transcript_area.textCursor().selectedText()
+        self._add_correction(replacements.clean_selection(selected))
+
     def _add_correction(self, heard: str) -> None:
-        replacement, accepted = _ask_text(
-            self,
-            "Always correct this word",
-            f'Whenever VoxScribe hears "{heard}", type this instead:',
-        )
-        if not accepted:
+        picked = _ask_fix(self, heard)
+        if picked is None:
             return
+        heard, replacement = picked
         status = replacements.add_replacement(heard, replacement)
         if status in ("added", "updated"):
-            self._set_status(f'Will type "{replacement.strip()}" instead of "{heard}"', "ready")
+            self._set_idle_status(f'Will type "{replacement.strip()}" instead of "{heard}"')
         elif status == "unchanged":
-            self._set_status("That correction is already saved", "ready")
+            self._set_idle_status("That correction is already saved")
         else:
             self._set_status("Type what it should be instead", "error")
 
@@ -6894,6 +7400,7 @@ class MainWindow(QMainWindow):
             "from": 0,
             "last": None,
             "learned": None,
+            "pending": None,
             "reading": False,
         }
         self._read_box(self._learn_watch)
@@ -6912,7 +7419,12 @@ class MainWindow(QMainWindow):
             time.monotonic() - watch["started"] > self._LEARN_WATCH_SEC
             or foreground_window_handle() != watch["hwnd"]
         ):
+            # Leaving the window counts as done typing: keep a fix seen last.
+            pending = watch.get("pending")
             self._stop_learning_watch()
+            if pending is not None and pending != watch["learned"]:
+                fix_stats.record("hand")
+                self._remember_fix(pending)
             return
         if self._typing_lock.locked():
             # VoxScribe itself is typing there right now.
@@ -6940,10 +7452,15 @@ class MainWindow(QMainWindow):
             if start >= 0:
                 watch["base"], watch["from"], watch["last"] = text, start, text
             return
-        if text == watch["last"]:
+        if text != watch["last"]:
+            # Still being typed: note what it would teach, learn nothing yet.
+            # A box read mid-word once taught "ABK" -> "ApK".
+            watch["last"] = text
+            watch["pending"] = learned_words.find_fix(watch["base"], text, watch["from"])
             return
-        watch["last"] = text
-        fix = learned_words.find_fix(watch["base"], text, watch["from"])
+        # Unchanged since the last look (2.5 s): the fix is finished.
+        fix = watch.get("pending")
+        watch["pending"] = None
         if fix is not None and fix != watch["learned"]:
             watch["learned"] = fix
             fix_stats.record("hand")
@@ -7106,7 +7623,7 @@ class MainWindow(QMainWindow):
             self._mic_test_button.setVisible(self._no_speech_streak >= 2)
 
     def _diagnostics_text(self) -> str:
-        """The local report behind Settings > About > Copy diagnostics."""
+        """The local report behind the report in Settings, About."""
         try:
             device = resolve_input_device(
                 hotkey_settings.get_input_device(), hotkey_settings.get_input_device_name()
@@ -7362,6 +7879,10 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentIndex(index)
         for i, btn in self._nav_buttons.items():
             btn.setChecked(i == index)
+        if index == PAGE_DICTATION:
+            self._refresh_mode_box()
+        if index in (PAGE_DICTATION, PAGE_FEATURES):
+            self._refresh_features()
         if index == PAGE_INSIGHTS:
             self._refresh_insights(from_zero=True)
         if index == PAGE_WORDS:
@@ -7372,6 +7893,8 @@ class MainWindow(QMainWindow):
             self._refresh_assistant_page()
         if index == PAGE_TRANSLATE:
             self._refresh_translate_page()
+        if index == PAGE_KITS:
+            self._refresh_kits_page()
 
     # -- recent file and link transcripts ----------------------------------
 
@@ -7879,6 +8402,10 @@ class MainWindow(QMainWindow):
         self._word_lists_summary.setObjectName("historyText")
         self._word_lists_summary.setWordWrap(True)
         self._word_lists_summary.setTextFormat(Qt.RichText)
+        self._word_lists_summary.setToolTip("Click a name to open it in Settings")
+        self._word_lists_summary.linkActivated.connect(
+            lambda name: QTimer.singleShot(0, lambda: self._open_word_list(name))
+        )
         page.addWidget(self._word_lists_summary)
         actions = QHBoxLayout()
         actions.setSpacing(8)
@@ -7908,7 +8435,7 @@ class MainWindow(QMainWindow):
                 on_cancel()
 
         if hotkey_settings.get_offline_mode_enabled():
-            QMessageBox.information(
+            _tell(
                 self,
                 "Offline mode is on",
                 "Offline mode blocks downloads. Turn it off in Settings, download, "
@@ -7916,7 +8443,7 @@ class MainWindow(QMainWindow):
             )
             _cancel()
             return
-        if QMessageBox.question(self, title, question) != QMessageBox.Yes:
+        if not _ask_yes(self, title, question):
             _cancel()
             return
         progress = QProgressDialog("Starting download...", None, 0, 0, self)
@@ -7931,7 +8458,7 @@ class MainWindow(QMainWindow):
             progress.close()
             if error:
                 _cancel()
-                QMessageBox.warning(self, title.rstrip("?"), f"Download failed: {error}")
+                _tell(self, title.rstrip("?"), f"Download failed: {error}")
             else:
                 on_done()
 
@@ -8108,12 +8635,11 @@ class MainWindow(QMainWindow):
             model_id = model_id_of()
             model = assistant.MODELS[model_id]
             if assistant.model_ready(model_id) and assistant.is_ready_runtime():
-                answer = QMessageBox.question(
+                if _ask_yes(
                     self,
                     "Remove the model?",
                     f"Delete {model.label} from this PC? You can download it again.",
-                )
-                if answer == QMessageBox.Yes:
+                ):
                     self._assistant.stop()
                     assistant.remove(model_id)
                     _refresh()
@@ -8397,9 +8923,488 @@ class MainWindow(QMainWindow):
             "you said, so you can check it."
         )
 
+    # -- The Kits page -----------------------------------------------------
+    # One tap sets up VoxScribe for a kind of user (core/kits.py). Pro; a free
+    # user can still read what each kit would change.
+
+    def _build_kits_page(self) -> None:
+        page = self._new_feature_page(
+            "Kits",
+            "One tap sets VoxScribe up for the way you work. One tap undoes it.",
+        )
+        self._kits_status = self._page_hint()
+        page.addWidget(self._kits_status)
+        tools = QHBoxLayout()
+        save_button = self._page_button("Save my setup as a kit")
+        save_button.clicked.connect(self._save_setup_as_kit)
+        import_button = self._page_button("Add a kit file")
+        import_button.clicked.connect(lambda: self._import_kit_file())
+        tools.addWidget(save_button)
+        tools.addWidget(import_button)
+        tools.addStretch(1)
+        page.addLayout(tools)
+        page.addWidget(
+            self._page_hint(
+                "Share a kit as a .voxkit file: a clinic or a team makes one setup and "
+                "everyone adds it here. It holds settings and words, never recordings."
+            )
+        )
+        page.addSpacing(4)
+        self._kits_list = QVBoxLayout()
+        self._kits_list.setSpacing(10)
+        page.addLayout(self._kits_list)
+        page.addWidget(
+            self._page_hint(
+                "A kit only switches settings you can also change by hand in Settings. "
+                "Picking another kit first undoes the one that is on."
+            )
+        )
+        page.addStretch(1)
+        self._refresh_kits_page()
+
+    def _refresh_kits_page(self) -> None:
+        layout = getattr(self, "_kits_list", None)
+        if layout is None:
+            return
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        active = kits.active_kit()
+        self._kits_status.setText(
+            f"On now: {kits.get_kit(active).name} kit." if active else "No kit is on."
+        )
+        suggested = kits.suggested_kit()
+        for kit in kits.ordered_kits():
+            layout.addWidget(self._kit_card(kit, kit.id == active, kit.id == suggested))
+
+    def _kit_card(self, kit: kits.Kit, is_active: bool, is_suggested: bool = False) -> QWidget:
+        card = QWidget()
+        card.setObjectName("statCard")
+        card.setAttribute(Qt.WA_StyledBackground, True)
+        box = QVBoxLayout(card)
+        box.setContentsMargins(18, 14, 18, 14)
+        box.setSpacing(4)
+        tag = "  (on)" if is_active else ("  ·  Suggested for you" if is_suggested else "")
+        title = QLabel(kit.name + tag)
+        title.setObjectName("heroTitle")
+        box.addWidget(title)
+        about = QLabel(kit.for_whom)
+        about.setObjectName("historyText")
+        about.setWordWrap(True)
+        box.addWidget(about)
+        changes = [] if is_active else kits.preview(kit.id)
+        if changes:
+            lines = "\n".join(f"{c.label}: {c.before} \u2192 {c.after}" for c in changes)
+            detail = self._page_hint("Changes: " + ("\n" if len(changes) > 1 else "") + lines)
+        elif is_active:
+            detail = self._page_hint("Undo puts back the settings you had before.")
+        else:
+            detail = self._page_hint("Your settings already match this kit.")
+        box.addWidget(detail)
+        row = QHBoxLayout()
+        if is_active:
+            button = self._page_button("Undo", primary=True)
+            button.clicked.connect(self._undo_kit)
+        else:
+            label = "Use this kit" if hotkey_license.is_pro() else "Use this kit (Pro)"
+            button = self._page_button(label, primary=True)
+            button.setEnabled(bool(changes) or not hotkey_license.is_pro())
+            button.clicked.connect(lambda _c=False, k=kit.id: self._apply_kit(k))
+        row.addWidget(button)
+        if not kit.builtin:
+            export_button = self._page_button("Save as file")
+            export_button.clicked.connect(lambda _c=False, k=kit.id: self._export_kit_file(k))
+            remove_button = self._page_button("Remove")
+            remove_button.clicked.connect(lambda _c=False, k=kit.id: self._remove_kit(k))
+            row.addWidget(export_button)
+            row.addWidget(remove_button)
+        row.addStretch(1)
+        box.addLayout(row)
+        return card
+
+    def _save_setup_as_kit(self) -> None:
+        if not hotkey_license.is_pro():
+            self._offer_kits_pro()
+            return
+        name, ok = _ask_text(
+            self, "Save my setup as a kit", "Name for this kit (for example: Ward 7 notes):"
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            kit = kits.save_current_setup(name)
+        except (ValueError, OSError) as exc:
+            self._set_status(f"Couldn't save the kit: {exc}", "error")
+            return
+        self._refresh_kits_page()
+        self._set_status(f"Saved your setup as the {kit.name} kit", "ready")
+        self._export_kit_file(kit.id)
+
+    def open_kit_file(self, path: str) -> None:
+        """A .voxkit file double-clicked in Explorer: add it and show it."""
+        self._show_and_raise()
+        self._switch_page(PAGE_KITS)
+        self._import_kit_file(path)
+
+    # -- What VoxScribe can do ---------------------------------------------
+    # Six cards on the first screen while the transcript is empty, and the
+    # Features page with everything. Both only open what already exists.
+
+    def _feature_tag(self, tier: str) -> QLabel:
+        """A "Free" or "Pro" label. `tier` is "free", "pro" or the name of a Pro
+        feature's free tries (core/settings.py TRIAL_FEATURES)."""
+        tag = QLabel()
+        tag.setObjectName("featureTag")
+        tag.setProperty("free", tier == "free")
+        self._feature_tags.append((tag, tier))
+        return tag
+
+    @staticmethod
+    def _feature_tag_text(tier: str) -> str:
+        if tier == "free":
+            return "Free"
+        if tier == "pro" or hotkey_license.is_pro():
+            return "Pro"
+        left = hotkey_settings.get_feature_trials_left(tier)
+        if left == hotkey_settings.FREE_FEATURE_TRIALS:
+            return f"Pro, {left} free tries"
+        if left > 0:
+            return f"Pro, {left} free {'try' if left == 1 else 'tries'} left"
+        return "Pro, tries used"
+
+    def _build_feature_cards(self) -> QWidget:
+        box = QWidget()
+        # Only as tall as it needs: spare height goes to the transcript.
+        box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(10)
+        top = QHBoxLayout()
+        top.addWidget(self._page_caption("THINGS YOU CAN DO"))
+        top.addStretch(1)
+        see_all = QPushButton("See all features")
+        see_all.setObjectName("featureLink")
+        see_all.setCursor(Qt.PointingHandCursor)
+        see_all.clicked.connect(lambda: self._switch_page(PAGE_FEATURES))
+        top.addWidget(see_all)
+        column.addLayout(top)
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        column.addLayout(grid)
+        cards = (
+            (_icon_assistant, "Change text by voice", "Select text and say “make it shorter”",
+             "ask_edit", self._open_ask_key),
+            (_icon_translate, "Speak one language, type another",
+             "Hold a key, talk, and the translation is typed",
+             "translate", lambda: self._switch_page(PAGE_TRANSLATE)),
+            (_icon_words, "Fill a form by voice", "“Name Sam Lee, phone 0100 123 4567”",
+             "form_fill", self._show_form_help),
+            (_icon_keyboard, "Voice commands", "Say “new line” or “scratch that”",
+             "free", lambda: self._open_word_list("commands")),
+            (_icon_upload, "Audio and video to text", "Drop in a recording, get text and subtitles",
+             "free", lambda: self._switch_page(PAGE_FILES)),
+            (_icon_kits, "Set up for your work", "Medical, Legal, Code and more in one tap",
+             "pro", lambda: self._switch_page(PAGE_KITS)),
+        )  # fmt: skip
+        for i, (icon, title, text, tier, action) in enumerate(cards):
+            card = _FeatureCard(icon(18, ACCENT), title, text, self._feature_tag(tier))
+            card.clicked.connect(lambda _checked=False, run=action: run())
+            grid.addWidget(card, i // 3, i % 3)
+        for column_index in range(3):
+            grid.setColumnStretch(column_index, 1)
+        return box
+
+    def _show_feature_cards(self, show: bool) -> None:
+        """The cards use the empty space of the transcript. With words in it, the
+        transcript gets its full height back."""
+        self._feature_cards.setVisible(show)
+        self.transcript_area.setMinimumHeight(60 if show else 150)
+        # Beside the cards the empty box only takes the height nothing else needs.
+        height = QSizePolicy.Policy.Ignored if show else QSizePolicy.Policy.Expanding
+        self.transcript_area.setSizePolicy(QSizePolicy.Policy.Expanding, height)
+
+    def _build_features_page(self) -> None:
+        page = self._new_feature_page(
+            "Features", "Everything VoxScribe can do. Click one to try it or set it up."
+        )
+        self._feature_dictate_text = QLabel()
+        self._feature_redo_text = QLabel()
+        groups = (
+            ("TALK", (
+                ("Dictate in any app", self._feature_dictate_text, "free",
+                 "Show me", self._show_welcome),
+                ("Hands-free", "Talk without holding a key.", "hands_free",
+                 "Start", self._start_hands_free_from_features),
+                ("Translate as you talk", "Speak one language, type another.", "translate",
+                 "Set up", lambda: self._switch_page(PAGE_TRANSLATE)),
+                ("Voice commands", "Say “new line” or “scratch that”.", "free",
+                 "Turn on", self._turn_on_voice_commands),
+                ("Second language key", "A second key for your other language.", "pro",
+                 "Set up", lambda: self._open_word_list("second")),
+                ("Try harder", self._feature_redo_text, "free",
+                 "Set up", lambda: self._open_word_list("redo")),
+            )),
+            ("CHANGE AND FILL TEXT", (
+                ("Change text by voice", "Select text and say “make it shorter”.", "ask_edit",
+                 "Set up", self._open_ask_key),
+                ("Fill a form by voice", "“Name Sam Lee, phone 0100 123 4567”.", "form_fill",
+                 "Show me", self._show_form_help),
+                ("Snippets", "Say “my address”, get the whole address.", "pro",
+                 "Set up", lambda: self._open_word_list("snippets")),
+                ("Modes", "Email, Chat or Notes style.", "free",
+                 "Choose", self._open_mode_list),
+            )),
+            ("RECORDINGS AND NOTES", (
+                ("Meeting notes", "Written notes from a call.", "free",
+                 "Start", self._start_meeting_from_features),
+                ("Audio and video to text", "Files to text and subtitles.", "free",
+                 "Open", lambda: self._switch_page(PAGE_FILES)),
+                ("Web links to text", "Paste an audio or video link, get the words.", "link_import",
+                 "Open", self._import_link_from_features),
+                ("Ask your notes", "“What did I say about the invoice?”", "ask_library",
+                 "Set up", self._open_ask_key),
+            )),
+            ("MAKE IT YOURS", (
+                ("Fix a word", "Correct it once, right from then on.", "free",
+                 "Open", self._fix_selected_word),
+                ("Word packs", "Medical, legal, business and software terms.", "free",
+                 "Choose", lambda: self._open_word_list("packs")),
+                ("Kits", "One tap sets it up for your work.", "pro",
+                 "Open", lambda: self._switch_page(PAGE_KITS)),
+                ("Teach it your voice", "Read a few lines so it learns you.", "free",
+                 "Start", self._teach_from_words_page),
+            )),
+        )  # fmt: skip
+        self._feature_buttons: dict[str, QPushButton] = {}
+        for caption, features in groups:
+            page.addWidget(self._page_caption(caption))
+            grid = QGridLayout()
+            grid.setSpacing(10)
+            page.addLayout(grid)
+            for i, (title, text, tier, label, action) in enumerate(features):
+                row = QFrame()
+                row.setObjectName("featureRow")
+                line = QHBoxLayout(row)
+                line.setContentsMargins(14, 10, 12, 10)
+                line.setSpacing(10)
+                words = QVBoxLayout()
+                words.setSpacing(2)
+                words.addStretch(1)
+                line.addLayout(words, stretch=1)
+                top = QHBoxLayout()
+                top.setSpacing(8)
+                name = QLabel(title)
+                name.setObjectName("featureTitle")
+                top.addWidget(name)
+                top.addWidget(self._feature_tag(tier))
+                top.addStretch(1)
+                words.addLayout(top)
+                what = QLabel(text) if isinstance(text, str) else text
+                what.setObjectName("featureText")
+                what.setWordWrap(True)
+                words.addWidget(what)
+                words.addStretch(1)
+                button = QPushButton(label)
+                button.setObjectName("featureButton")
+                button.setCursor(Qt.PointingHandCursor)
+                button.setFixedSize(84, 32)
+                button.setAccessibleName(f"{label}: {title}")
+                button.clicked.connect(lambda _checked=False, run=action: run())
+                line.addWidget(button)
+                self._feature_buttons[title] = button
+                grid.addWidget(row, i // 2, i % 2)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            page.addSpacing(6)
+        page.addStretch(1)
+
+    def _refresh_features(self) -> None:
+        """Free tries left, the user's own keys, and whether voice commands are on."""
+        if not hasattr(self, "_feature_buttons"):
+            return
+        for tag, tier in self._feature_tags:
+            tag.setText(self._feature_tag_text(tier))
+        key = self._hotkey.upper()
+        self._feature_dictate_text.setText(
+            f"Press {key}, talk, press it again."
+            if hotkey_settings.get_talk_mode() == "toggle"
+            else f"Hold {key}, talk, let go."
+        )
+        redo_key = hotkey_settings.get_redo_hotkey().upper()
+        self._feature_redo_text.setText(
+            f"Press {redo_key} to hear the last one again, better."
+            if redo_key
+            else "A key that hears the last one again, better."
+        )
+        self._feature_buttons["Voice commands"].setText(
+            "Change" if hotkey_settings.get_voice_commands_enabled() else "Turn on"
+        )
+
+    def _turn_on_voice_commands(self) -> None:
+        if hotkey_settings.get_voice_commands_enabled():
+            self._open_word_list("commands")
+            return
+        hotkey_settings.set_voice_commands_enabled(True)
+        self._refresh_features()
+        self._show_link_message(
+            "Voice commands are on",
+            "Say these while you dictate:\n\n"
+            "“new line” or “new paragraph”\n"
+            "“comma”, “period”, “question mark”\n"
+            "“scratch that” to delete what you just dictated\n\n"
+            "You can turn them off in Settings, Text.",
+        )
+
+    def _show_form_help(self) -> None:
+        if not hotkey_settings.get_form_fill_enabled():
+            self._open_word_list("forms")
+            return
+        key = self._hotkey.upper()
+        toggle = hotkey_settings.get_talk_mode() == "toggle"
+        self._show_link_message(
+            "Fill a form by voice",
+            "1. Click in a form, in your browser or any app.\n"
+            f"2. {'Press' if toggle else 'Hold'} {key} and say the name of each box and what "
+            "goes in it:\n"
+            "     “Name Sam Lee, phone 0100 123 4567”\n"
+            f"3. {f'Press {key} again' if toggle else 'Let go'}. Each part goes into its own "
+            "box.\n\n"
+            "Start with the name of a box and say at least two boxes. Password boxes are "
+            "never touched.",
+        )
+
+    def _open_ask_key(self) -> None:
+        self._switch_page(PAGE_ASSISTANT)
+        self._show_on_page(self._assistant_page_ask)
+
+    def _open_mode_list(self) -> None:
+        self._switch_page(PAGE_DICTATION)
+        self._show_on_page(self.mode_box, self.mode_box.showPopup)
+
+    def _show_on_page(self, widget: QWidget, then=None) -> None:  # noqa: ANN001
+        """Scrolls the open page to `widget` once it is drawn, and focuses it."""
+        area = self._pages.currentWidget()
+
+        def _when_drawn() -> None:
+            if self._pages.currentWidget() is not area:  # already on another page
+                return
+            area.ensureWidgetVisible(widget)
+            widget.setFocus()
+            if then is not None:
+                then()
+
+        QTimer.singleShot(50, _when_drawn)
+
+    # These start on the Dictation page, where the button to stop them is. If
+    # one is already running, it is only shown, never stopped.
+    def _start_hands_free_from_features(self) -> None:
+        self._switch_page(PAGE_DICTATION)
+        if self._hands_free is None:
+            self._toggle_hands_free()
+
+    def _start_meeting_from_features(self) -> None:
+        self._switch_page(PAGE_DICTATION)
+        if self._meeting.state != MEETING_RECORDING:
+            self._toggle_meeting()
+
+    def _import_link_from_features(self) -> None:
+        self._switch_page(PAGE_FILES)
+        self.import_link()
+
+    def _import_kit_file(self, path: str = "") -> None:
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Add a kit file", str(Path.home()), "VoxScribe kits (*.voxkit)"
+            )
+        if not path:
+            return
+        try:
+            kit = kits.import_kit(Path(path))
+        except (ValueError, OSError) as exc:
+            self._set_status(f"Couldn't add that kit: {exc}", "error")
+            return
+        firstrun.feature("kits")
+        self._refresh_kits_page()
+        self._set_status(f"Added the {kit.name} kit. Check what it changes, then use it", "ready")
+
+    def _export_kit_file(self, kit_id: str) -> None:
+        if not hotkey_license.is_pro():
+            self._offer_kits_pro()
+            return
+        kit = kits.get_kit(kit_id)
+        if kit is None:
+            return
+        default = Path.home() / "Documents" / f"{kit.name}{kits.FILE_SUFFIX}"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save the kit as a file", str(default), "VoxScribe kits (*.voxkit)"
+        )
+        if not path:
+            return
+        try:
+            kits.export_kit(kit_id, Path(path))
+        except OSError as exc:
+            self._set_status(f"Couldn't save the file: {exc}", "error")
+            return
+        self._set_status(f"Saved {Path(path).name}. Send it to anyone with VoxScribe", "ready")
+
+    def _remove_kit(self, kit_id: str) -> None:
+        kit = kits.get_kit(kit_id)
+        if kit is None:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Remove kit")
+        box.setText(f"Remove the {kit.name} kit? If it is on, your own settings come back first.")
+        box.setStyleSheet(MESSAGE_BOX_STYLESHEET)
+        remove_button = box.addButton("Remove", QMessageBox.AcceptRole)
+        box.addButton("Cancel", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not remove_button:
+            return
+        kits.remove_user_kit(kit_id)
+        self._after_kit_change()
+        self._set_status(f"Removed the {kit.name} kit", "ready")
+
+    def _after_kit_change(self) -> None:
+        # Offline mode and read-back act at once in Settings too; do the same here.
+        network_guard.set_blocking(hotkey_settings.get_offline_mode_enabled())
+        if not hotkey_settings.get_read_back_enabled():
+            read_aloud.stop()
+        self._refresh_kits_page()
+
+    def _apply_kit(self, kit_id: str) -> None:
+        if not hotkey_license.is_pro():
+            self._offer_kits_pro()
+            return
+        kits.apply(kit_id)
+        firstrun.feature("kits")
+        self._after_kit_change()
+        self._set_status(f"{kits.get_kit(kit_id).name} kit is on", "ready")
+
+    def _undo_kit(self) -> None:
+        kits.undo()
+        self._after_kit_change()
+        self._set_status("Kit undone: your own settings are back", "ready")
+
+    def _offer_kits_pro(self) -> None:
+        box = QMessageBox(self)
+        box.setWindowTitle("Kits are a Pro feature")
+        box.setText(
+            "Kits set VoxScribe up for your kind of work in one tap. They are part of "
+            "VoxScribe Pro. You can see what each kit changes for free. Using one needs Pro."
+        )
+        box.setStyleSheet(MESSAGE_BOX_STYLESHEET)
+        pro_button = box.addButton("Get Pro", QMessageBox.AcceptRole)
+        box.addButton("Cancel", QMessageBox.RejectRole)
+        box.setDefaultButton(pro_button)
+        firstrun.step("pro_wall_seen", code="kits")
+        box.exec()
+        if box.clickedButton() is pro_button:
+            firstrun.step("pro_buy_clicked", code="kits")
+            webbrowser.open("https://hmamster3.gumroad.com/l/tbsfom?utm_source=windows_app")
+
     def _open_pro_settings(self) -> None:
-        self._settings_open_section = 4  # Pro, where the app profiles are
-        self._open_settings_dialog()
+        self._open_word_list("profiles")
 
     def _apply_voice_field(self, field_id: str) -> None:
         field = voice_profile.apply_field(field_id)
@@ -8420,6 +9425,7 @@ class MainWindow(QMainWindow):
         mode_name = modes.MODE_LABELS[choice.mode].split(" (")[0]
         self._set_status(f"Dictation mode: {mode_name}.{note}", "ready")
         self._refresh_my_words()
+        self._refresh_mode_box()
 
     def _set_learning_enabled(self, enabled: bool) -> None:
         learned_words.set_enabled(enabled)
@@ -8441,6 +9447,19 @@ class MainWindow(QMainWindow):
             learned_words.clear()
             self._refresh_my_words()
 
+    def _open_word_list(self, name: str) -> None:
+        """Opens Settings at one list, from the links on the My words page."""
+        self._open_settings_dialog()
+        go_to = self._settings_go_to
+
+        def _when_drawn() -> None:
+            try:
+                go_to(name)
+            except RuntimeError:  # Settings was closed meanwhile
+                pass
+
+        QTimer.singleShot(50, _when_drawn)
+
     def _open_text_settings(self) -> None:
         self._settings_open_section = 3  # Text
         self._open_settings_dialog()
@@ -8448,6 +9467,13 @@ class MainWindow(QMainWindow):
     def _teach_from_words_page(self) -> None:
         if self.stream is not None:
             self._set_status("Stop the current recording first", "error")
+            return
+        if self.transcriber is None:
+            self._show_link_message(
+                "The speech model is not ready",
+                "Teaching VoxScribe your voice needs the speech model. Try again when the "
+                "Dictation page says Ready.",
+            )
             return
         teach = TeachDialog(SETTINGS_DIALOG_STYLESHEET, self.transcriber, self)
         teach.exec()
@@ -8532,17 +9558,19 @@ class MainWindow(QMainWindow):
 
         pack_names = dict((pid, label) for pid, label, _ in term_packs.available_packs())
         packs = [pack_names.get(p, p) for p in hotkey_settings.get_enabled_packs()]
+        formats_on = hotkey_settings.get_spoken_formats_enabled()
+        mode_name = modes.MODE_LABELS[hotkey_settings.get_mode()].split(" (")[0]
         lines = [
-            ("Word packs", ", ".join(packs) if packs else "none"),
-            ("Custom words", str(len(hotkey_settings.get_custom_vocabulary()))),
-            ("Word replacements", str(len(replacements.get_replacements()))),
-            ("Spoken formats", "on" if hotkey_settings.get_spoken_formats_enabled() else "off"),
-            ("Dictation mode", modes.MODE_LABELS[hotkey_settings.get_mode()].split(" (")[0]),
+            ("packs", "Word packs", ", ".join(packs) if packs else "none"),
+            ("words", "Custom words", str(len(hotkey_settings.get_custom_vocabulary()))),
+            ("replacements", "Word replacements", str(len(replacements.get_replacements()))),
+            ("formats", "Spoken formats", "on" if formats_on else "off"),
+            ("mode", "Dictation mode", mode_name),
         ]
         self._word_lists_summary.setText(
             "<br>".join(
-                f"<span style='color:{TEXT_MUTED};'>{name}:</span>&nbsp; {html.escape(value)}"
-                for name, value in lines
+                f"<a href='{link}' style='color:{ACCENT};'>{name}</a>:&nbsp; {html.escape(value)}"
+                for link, name, value in lines
             )
         )
 
@@ -8644,6 +9672,25 @@ class MainWindow(QMainWindow):
             self._join_hook = keyboard.hook(_on_key)
         except Exception:  # noqa: BLE001 -- the space is a nicety, never block start-up
             self._join_hook = None
+        # A mouse click also means another spot. Browsers don't report their
+        # caret (caret_spot gives None there), so a click into another box of
+        # a web form went unnoticed and the next dictation got a space in
+        # front. Polled, and only while a joining space is still possible.
+        self._click_timer = QTimer(self)
+        self._click_timer.setInterval(30)
+        self._click_timer.timeout.connect(self._check_mouse_click)
+        self._click_timer.start()
+
+    def _check_mouse_click(self) -> None:
+        if self._caret_moved:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            pressed = any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+        except Exception:  # noqa: BLE001 -- the space is a nicety
+            return
+        if pressed:
+            self._caret_moved = True
 
     def _remember_caret(self) -> None:
         try:

@@ -125,6 +125,31 @@ def effective_options(
     return mode, options
 
 
+# The Mode list on the Dictation page: one choice instead of a mode plus an
+# "automatic" switch (Settings, Text keeps both).
+AUTO_CHOICE = "auto"
+
+
+def page_choice(global_mode: str, auto_switch: bool, is_pro: bool) -> str:
+    """What the Mode list shows now: AUTO_CHOICE or a mode name."""
+    if is_pro and auto_switch:
+        return AUTO_CHOICE
+    mode = global_mode if global_mode in MODES else DEFAULT_MODE
+    return DEFAULT_MODE if mode in PRO_MODES and not is_pro else mode
+
+
+def from_page_choice(choice: str, auto_switch: bool, is_pro: bool) -> tuple[str, bool] | None:
+    """(mode, auto switch) to save for a pick in the Mode list, or None when
+    it needs Pro. Picking one mode means that mode everywhere, so automatic
+    switching goes off; without Pro that switch does nothing and is kept, so
+    Pro still starts out switching by app."""
+    if choice == AUTO_CHOICE:
+        return (DEFAULT_MODE, True) if is_pro else None
+    if choice not in MODES or (choice in PRO_MODES and not is_pro):
+        return None
+    return choice, (False if is_pro else auto_switch)
+
+
 def drop_final_period(text: str) -> str:
     """"See you at 5." -> "See you at 5", but only for a single sentence:
     a message with several sentences keeps its last full stop, and "etc." or
