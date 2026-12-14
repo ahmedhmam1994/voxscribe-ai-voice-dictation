@@ -52,6 +52,7 @@
 - [Offline alternative to Windows voice typing](https://voxscribe.dev/windows-voice-typing-alternative)
 - [Offline Whisper dictation for Windows](https://voxscribe.dev/offline-whisper-dictation-windows)
 - [Dictation kits for nurses, lawyers and tired hands](https://voxscribe.dev/dictation-kits)
+- [Accented English: 16 offline speech models tested](https://voxscribe.dev/speech-recognition-accent-benchmark): Whisper, Parakeet, Cohere Transcribe, Qwen3-ASR, Canary, Granite and Nemotron on 60 EdAcc speakers
 - [Offline voice typing for nurses on Windows](https://voxscribe.dev/offline-voice-typing-for-nurses)
 - [Offline dictation for lawyers on Windows](https://voxscribe.dev/dictation-for-lawyers-windows)
 - [Voice typing for wrist pain and RSI](https://voxscribe.dev/voice-typing-for-wrist-pain-rsi)

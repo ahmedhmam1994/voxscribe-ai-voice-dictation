@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-J19HV65Q6T"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-J19HV65Q6T');
+</script>
+<title>Accented English: 16 Offline Speech Models Tested (2026)</title>
+<meta name="description" content="Which offline speech recognition model copes best with accents? 16 models, 60 speakers, 457 clips from the EdAcc corpus. Full table, error ranges and limits.">
+<link rel="canonical" href="https://voxscribe.dev/speech-recognition-accent-benchmark">
+
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<meta property="og:type" content="article">
+<meta property="og:title" content="Accented English: 16 Offline Speech Models Tested">
+<meta property="og:description" content="Whisper, Parakeet, Cohere Transcribe, Qwen3-ASR, Canary, Granite and Nemotron on 60 speakers with accents from Nigeria to Vietnam. Every model, every score.">
+<meta property="og:image" content="https://voxscribe.dev/assets/showcase-speech-engine.webp">
+<meta property="og:url" content="https://voxscribe.dev/speech-recognition-accent-benchmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Accented English: 16 Offline Speech Models Tested">
+<meta name="twitter:description" content="Whisper, Parakeet, Cohere Transcribe, Qwen3-ASR, Canary, Granite and Nemotron on 60 speakers with accents from Nigeria to Vietnam.">
+<meta name="twitter:image" content="https://voxscribe.dev/assets/showcase-speech-engine.webp">
+
+<link rel="preload" href="assets/fonts/Inter-400.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="assets/pages.css">
+
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "VoxScribe", "item": "https://voxscribe.dev/"}, {"@type": "ListItem", "position": 2, "name": "Accent benchmark", "item": "https://voxscribe.dev/speech-recognition-accent-benchmark"}]}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which offline speech model is most accurate on accented English?", "acceptedAnswer": {"@type": "Answer", "text": "In this test, Cohere Transcribe 2 (2B) in verbatim mode made the fewest mistakes: 9.3 wrong words per 100, on a GPU. On a normal CPU, the best was Parakeet TDT 0.6B v2 at 12.4, with Parakeet Unified English at 13.0 and Whisper large-v3 turbo at 13.7."}}, {"@type": "Question", "name": "Is Whisper good with accents?", "acceptedAnswer": {"@type": "Answer", "text": "Whisper large-v3 turbo scored 13.7 wrong words per 100, level with Parakeet Unified English. Whisper small scored 16.8, clearly worse than both."}}, {"@type": "Question", "name": "Which accents were tested?", "acceptedAnswer": {"@type": "Answer", "text": "60 speakers from the EdAcc corpus, with first languages including Nigerian, Jamaican, Indian, Kenyan, Irish and US English, Vietnamese, Spanish, Bulgarian, Lithuanian, Chinese and more."}}]}
+</script>
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } ::view-transition-old(root) { animation: vt-out .32s cubic-bezier(.4,0,1,1) both; } ::view-transition-new(root) { animation: vt-in .62s cubic-bezier(.16,1,.3,1) both; } @keyframes vt-out { to { opacity: 0; transform: translateY(-18px) scale(.985); filter: blur(4px); } } @keyframes vt-in { from { clip-path: inset(100% 0 0 0 round 32px 32px 0 0); } to { clip-path: inset(0 0 0 0 round 0); } } }
+.bench{width:100%; border-collapse:collapse; font-size:14px; min-width:860px; background:var(--card)}
+.bench th,.bench td{padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top}
+.bench th{font-weight:600; font-size:13px; color:var(--text-muted)}
+.bench td:nth-child(3),.bench td:nth-child(5),.bench td:nth-child(6),.bench td:nth-child(7),.bench td:nth-child(8){text-align:right; font-variant-numeric:tabular-nums}
+.bench tr.ours td{background:var(--tint)}
+.bench td:nth-child(4),.bench td:nth-child(9){white-space:nowrap}
+.wide{max-width:1040px; margin-left:auto; margin-right:auto}</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">&larr; Back to VoxScribe</a>
+
+  <span class="eyebrow">Benchmark, December 2026</span>
+  <h1>Accented English: 16 Offline Speech Models Tested</h1>
+  <p class="subhead">Which speech recognition model you can run on your own computer copes best when the speaker has an accent? We ran 16 of them on the same 457 clips from 60 speakers and published every score, including the ones where the models VoxScribe uses lose.</p>
+
+  <div class="card">
+    <h3>The short answer</h3>
+    <p>On a GPU, <strong>Cohere Transcribe 2 (2B)</strong> made the fewest mistakes: 9.3 wrong words per 100. On a normal CPU, the best were <strong>Parakeet TDT 0.6B v2</strong> (12.4), <strong>Parakeet Unified English</strong> (13.0) and <strong>Whisper large-v3 turbo</strong> (13.7). Parakeet Unified and Whisper turbo are level: the gap between them is too small to call. <strong>Whisper small</strong> (16.8) is clearly behind both.</p>
+  </div>
+</div>
+
+<div class="wrap wide">
+  <h2>All results</h2>
+  <p>Word error rate: wrong, missing and extra words per 100 spoken words. Lower is better. The range is where the score would land 95 times out of 100 with other conversations from the same kind of speakers. Shaded rows are models VoxScribe offers.</p>
+  <div class="table-scroll">
+  <table class="bench">
+    <thead><tr><th>#</th><th>Model</th><th>Errors per 100 words</th><th>95% range</th><th>Repeats counted</th><th>English first language</th><th>Other first language</th><th>Empty clips</th><th>Ran on</th><th>In VoxScribe</th></tr></thead>
+    <tbody>
+<tr><td>1</td><td>Cohere Transcribe 2 (2B), verbatim mode</td><td><strong>9.3</strong></td><td>7.9 to 10.9</td><td>9.8</td><td>9.3</td><td>9.4</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>2</td><td>Cohere Transcribe 2 (2B), clean mode</td><td><strong>10.4</strong></td><td>8.9 to 12.1</td><td>11.8</td><td>10.2</td><td>10.6</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>3</td><td>Cohere Transcribe 2 Nano, verbatim mode</td><td><strong>10.5</strong></td><td>9.1 to 12.3</td><td>11.0</td><td>10.2</td><td>10.8</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>4</td><td>Qwen3-ASR 1.7B</td><td><strong>10.9</strong></td><td>9.2 to 12.7</td><td>11.4</td><td>11.3</td><td>10.6</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>5</td><td>Cohere Transcribe 2 Nano, clean mode</td><td><strong>11.6</strong></td><td>10.0 to 13.3</td><td>13.0</td><td>11.3</td><td>11.8</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>6</td><td>Qwen3-ASR 0.6B</td><td><strong>12.2</strong></td><td>10.4 to 14.2</td><td>12.7</td><td>12.1</td><td>12.2</td><td>0</td><td>GPU</td><td></td></tr>
+<tr><td>7</td><td>Parakeet TDT 0.6B v2</td><td><strong>12.4</strong></td><td>10.6 to 14.2</td><td>13.5</td><td>13.3</td><td>11.7</td><td>0</td><td>CPU, int8</td><td></td></tr>
+<tr class="ours"><td>8</td><td>Parakeet Unified English 0.6B</td><td><strong>13.0</strong></td><td>11.3 to 14.9</td><td>15.1</td><td>12.8</td><td>13.1</td><td>3</td><td>CPU, int8</td><td>Windows (English default)</td></tr>
+<tr class="ours"><td>9</td><td>Cohere Transcribe 1 (14 languages)</td><td><strong>13.2</strong></td><td>11.6 to 15.1</td><td>15.6</td><td>13.3</td><td>13.1</td><td>0</td><td>CPU, int8</td><td>Windows</td></tr>
+<tr class="ours"><td>10</td><td>Whisper large-v3 turbo</td><td><strong>13.7</strong></td><td>11.9 to 15.8</td><td>15.6</td><td>13.4</td><td>13.9</td><td>0</td><td>CPU, int8</td><td>Windows (Pro)</td></tr>
+<tr><td>11</td><td>Canary 180M Flash</td><td><strong>14.2</strong></td><td>12.1 to 16.4</td><td>16.5</td><td>15.0</td><td>13.6</td><td>0</td><td>CPU, int8</td><td></td></tr>
+<tr class="ours"><td>12</td><td>Granite Speech 5.0 470M</td><td><strong>14.3</strong></td><td>12.3 to 16.4</td><td>16.5</td><td>14.8</td><td>14.0</td><td>0</td><td>CPU, int8</td><td>Android</td></tr>
+<tr class="ours"><td>13</td><td>Parakeet TDT 0.6B v3</td><td><strong>15.4</strong></td><td>12.7 to 18.1</td><td>15.8</td><td>16.7</td><td>14.4</td><td>3</td><td>CPU, int8</td><td>Windows</td></tr>
+<tr class="ours"><td>14</td><td>Whisper small</td><td><strong>16.8</strong></td><td>14.2 to 19.6</td><td>18.6</td><td>17.5</td><td>16.3</td><td>0</td><td>CPU, int8</td><td>Windows</td></tr>
+<tr><td>15</td><td>Canary 1B v2</td><td><strong>17.9</strong></td><td>15.1 to 20.7</td><td>20.0</td><td>18.4</td><td>17.5</td><td>2</td><td>CPU, int8</td><td></td></tr>
+<tr class="ours"><td>16</td><td>Nemotron 3.5 streaming 0.6B</td><td><strong>23.5</strong></td><td>20.5 to 26.5</td><td>25.1</td><td>24.3</td><td>22.9</td><td>17</td><td>CPU, int8</td><td>Windows, Android</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="fine-print">"English first language" covers speakers whose first language is a variety of English, including Indian, Nigerian, Kenyan, Ghanaian and Jamaican English, so it does not mean "no accent". "Empty clips" are clips where the model wrote nothing at all.</p>
+</div>
+
+<div class="wrap">
+  <h2>Which gaps are real</h2>
+  <p>Two scores a point apart can swap places with a different set of speakers. So we compared each model with Parakeet Unified English clip by clip, over 1,000 resamples of whole conversations:</p>
+  <ul>
+    <li><strong>Cohere Transcribe 2 (2B), verbatim:</strong> 3.6 fewer errors per 100 words (range 2.9 to 4.4). A real lead.</li>
+    <li><strong>Whisper large-v3 turbo:</strong> 0.7 more (range 0.0 to 1.5). A tie.</li>
+    <li><strong>Whisper small:</strong> 3.9 more (range 2.5 to 5.2). Clearly worse.</li>
+    <li><strong>Nemotron 3.5 streaming:</strong> 10.6 more (range 8.9 to 12.2). Clearly worse.</li>
+  </ul>
+  <p>Nemotron's score comes mostly from missing words: it drops the start of clips that begin straight away, and wrote nothing for 17 of them. With half a second of silence added before each clip, the same build scores 19.7 and leaves 6 clips empty. It is still last either way. That silence makes Parakeet slightly worse, so the table runs every model the same way, without it.</p>
+
+  <h2>How the test was run</h2>
+  <h3>The speakers</h3>
+  <p>The clips come from the test part of <a href="https://huggingface.co/datasets/edinburghcstr/edacc">EdAcc</a>, the Edinburgh International Accents of English Corpus (Sanabria et al., ICASSP 2023, CC BY-SA 4.0). It is recorded video calls between people with a wide range of accents, transcribed by hand, with each speaker's accent written down by a linguist. 60 speakers, 30 conversations, 457 clips, about an hour of speech and 9,472 words. The largest groups are Mainstream US English (9), Vietnamese (6), Spanish (5), Nigerian English (5), Jamaican English (4); the rest have one to three speakers each, from Bulgarian and Lithuanian to Ghanaian English and Indonesian.</p>
+  <h3>Which clips</h3>
+  <p>Clips were picked by fixed rules before any model ran: 2 to 25 seconds, at least 5 words, no laughter, overlapping speech or noise tags in the transcript, nothing EdAcc marks as not for scoring, and at most 8 clips per speaker chosen by a hash of the file name, so no talkative speaker counts more than the rest.</p>
+  <h3>Scoring</h3>
+  <p>Both the model's text and the reference go through Whisper's public English text normaliser (numbers, spelling, contractions, um and uh). Stutter repeats such as "I I I" are folded into one word on both sides, because nobody dictating wants them typed; the score with repeats counted is in the table too. Cohere Transcribe 2 is shown in both its modes, not only the better one.</p>
+  <h3>Hardware</h3>
+  <p>Kaggle, 10 December 2026. The large GPU-only models ran on a GPU. Everything else ran on the CPU as int8 builds, the way a desktop app runs them. Speed is not in the table: a GPU and a CPU time cannot be compared fairly.</p>
+
+  <h2>Limits</h2>
+  <ul>
+    <li>These are conversations, not dictation. People talk faster and less clearly to each other than to a dictation app, so every model scores worse here than it would when you dictate.</li>
+    <li>60 speakers is enough to rank the models overall, not to rank them per accent. Most accents have one to three speakers, so there is no per-accent table.</li>
+    <li>Some models may have seen EdAcc while they were trained. We cannot check that.</li>
+    <li>The CPU results are for the int8 builds we ran, some of them converted by third parties, not for the original full-size models.</li>
+    <li>About 10 reference transcripts look doubtful, where every model hears something else. They were kept for every model alike, so they raise all scores a little but do not change the order.</li>
+  </ul>
+
+  <h2>What VoxScribe does with this</h2>
+  <p><a href="/">VoxScribe</a> is a free, open source dictation app. For English on Windows it uses Parakeet Unified English by default, which in this test made about a fifth fewer mistakes than Whisper small and runs on an ordinary CPU, with no internet. Whisper small is also in Settings, and Whisper large-v3 turbo is part of Pro. The GPU-only models are not in VoxScribe, because it has to run well on a laptop with no graphics card.</p>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq-item">
+    <h3>Which offline speech model is most accurate on accented English?</h3>
+    <p>In this test, Cohere Transcribe 2 (2B) in verbatim mode, at 9.3 wrong words per 100, on a GPU. On a normal CPU, the best was Parakeet TDT 0.6B v2 at 12.4, with Parakeet Unified English at 13.0 and Whisper large-v3 turbo at 13.7.</p>
+  </div>
+  <div class="faq-item">
+    <h3>Is Whisper good with accents?</h3>
+    <p>Whisper large-v3 turbo scored 13.7, level with Parakeet Unified English. Whisper small scored 16.8, clearly worse than both.</p>
+  </div>
+  <div class="faq-item">
+    <h3>Which accents were tested?</h3>
+    <p>60 speakers from the EdAcc corpus, with first languages including Nigerian, Jamaican, Indian, Kenyan, Irish and US English, Vietnamese, Spanish, Bulgarian, Lithuanian, Chinese and more.</p>
+  </div>
+  <div class="faq-item">
+    <h3>Can I check the results?</h3>
+    <p>Yes. EdAcc is free to download, and the clip rules and scoring above are enough to run the same test again.</p>
+  </div>
+
+  <div class="cta-row">
+    <a class="btn btn-primary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest">Download VoxScribe for Windows (free)</a>
+    <a class="btn btn-secondary" href="/offline-whisper-dictation-windows">Offline Whisper dictation</a>
+  </div>
+  <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/tutorial">VoxScribe Tutorial</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/free-voice-dictation-windows">Free Voice Dictation Guide</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>.</p>
+  <p style="margin-top:20px;font-size:14px;color:var(--text-muted);"><a href="/">Home</a> &middot; <a href="/free-offline-voice-typing-android">Android</a> &middot; <a href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">GitHub</a> &middot; <a href="/privacy">Privacy</a> &middot; This site uses Google Analytics, see the <a href="/privacy">privacy policy</a>.</p>
+</div>
+<script src="/assets/events.js" defer></script>
+<script src="/assets/vendor/lenis.min.js" defer></script>
+<script src="/assets/smooth.js" defer></script>
+</body>
+</html>
