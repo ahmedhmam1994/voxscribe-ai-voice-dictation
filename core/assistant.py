@@ -35,11 +35,12 @@ import threading
 import time
 import urllib.request
 import zipfile
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
+
+from core import progress
 
 _APP_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "VoxScribe"
 DEFAULT_FOLDER = _APP_DIR / "models" / "assistant"
@@ -258,39 +259,44 @@ def download_bytes(model_id: str | None = None) -> int:
     return total
 
 
-def _fetch(item: Download, dest: Path, progress: Callable[[str], None] | None) -> None:
+def _fetch(
+    item: Download, dest: Path, report: progress.Progress | None, part: str = ""
+) -> None:
     """Streams `item` to `dest` (never held in memory) and checks it."""
     request = urllib.request.Request(item.url, headers={"User-Agent": "VoxScribe"})
     digest = hashlib.sha256()
     received = 0
-    shown = -1
     with urllib.request.urlopen(request, timeout=30) as response, dest.open("wb") as out:  # noqa: S310 -- fixed URLs
-        while chunk := response.read(1024 * 1024):
+        while chunk := response.read(64 * 1024):
             out.write(chunk)
             digest.update(chunk)
             received += len(chunk)
-            percent = received * 100 // item.size
-            if progress and percent != shown:
-                shown = percent
-                progress(f"Downloading {item.label}... {percent}%")
+            if report:
+                report(progress.downloading(item.label, received, item.size, part))
     if received != item.size:
         raise OSError(f"The {item.label} download was incomplete. Try again.")
     if digest.hexdigest() != item.sha256:
         raise OSError(f"The {item.label} download did not match its checksum. Try again.")
 
 
-def download(model_id: str | None = None, progress: Callable[[str], None] | None = None) -> None:
+def download(
+    model_id: str | None = None, report: progress.Progress | None = None
+) -> None:
     """Fetches whatever is missing: both runtimes (small) and the model.
     Raises OSError on a network problem or a bad file; a finished part is
     kept, so trying again only fetches the rest."""
     folder = get_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    for backend, item in RUNTIMES.items():
-        if runtime_ready(backend):
-            continue
+    model = MODELS[model_id or get_model_id()]
+    need_model = not model_ready(model.id)
+    missing = [(b, item) for b, item in RUNTIMES.items() if not runtime_ready(b)]
+    steps = len(missing) * 2 + need_model
+    for number, (backend, item) in enumerate(missing):
         with tempfile.TemporaryDirectory(prefix="voxscribe-llm-", dir=folder) as tmp:
             archive = Path(tmp) / item.file
-            _fetch(item, archive, progress)
+            _fetch(item, archive, report, progress.part(number * 2 + 1, steps))
+            if report:
+                report(progress.installing(item.label, part=progress.part(number * 2 + 2, steps)))
             staging = Path(tmp) / "unpacked"
             with zipfile.ZipFile(archive) as zf:
                 zf.extractall(staging)
@@ -299,11 +305,10 @@ def download(model_id: str | None = None, progress: Callable[[str], None] | None
                 raise OSError(f"The {item.label} archive had an unexpected layout.")
             shutil.rmtree(runtime_dir(backend), ignore_errors=True)
             shutil.move(str(exe.parent), str(runtime_dir(backend)))
-    model = MODELS[model_id or get_model_id()]
-    if not model_ready(model.id):
+    if need_model:
         partial = folder / (model.file + ".part")
         try:
-            _fetch(model, partial, progress)
+            _fetch(model, partial, report, progress.part(steps, steps))
             partial.replace(folder / model.file)
         finally:
             partial.unlink(missing_ok=True)

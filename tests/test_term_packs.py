@@ -303,3 +303,33 @@ def test_everyday_words_said_right_are_never_flipped(text):
 )
 def test_real_repairs_still_happen_with_the_everyday_guard(said, fixed):
     assert correct_text(said, _ALL_TERMS, _ALL_FUZZY) == fixed
+
+
+def test_no_real_medical_word_is_turned_into_another():
+    """1.9.2 changed 33 of these, such as ampicillin into amoxicillin."""
+    words = term_packs._medical_words()
+    assert {"ampicillin", "cycloserine", "saxagliptin", "neuropathic", "decompression"} <= words
+    changed = [w for w in words if correct_text(f"the {w}", _ALL_TERMS, _ALL_FUZZY) != f"the {w}"]
+    assert changed == []
+
+
+def test_no_real_drug_name_is_turned_into_another():
+    """Every ingredient and brand name of RxNorm, not only the ones in the pack."""
+    words = term_packs._word_file(term_packs.DRUG_NAMES_PATH)
+    assert len(words) > 10_000 and {"pentobarbital", "ampicillin", "vancocin"} <= words
+    index = term_packs._index(tuple(_ALL_TERMS), tuple(_ALL_FUZZY))
+    assert [(w, near) for w in words if (near := index.near(w)) and near.lower() != w] == []
+
+
+def test_the_bigger_drug_list_repairs_what_a_real_dictation_got_wrong():
+    heard = "the patient takes embicillin for neuropathetic pain"
+    fixed = "the patient takes ampicillin for neuropathic pain"
+    assert correct_text(heard, _ALL_TERMS, _ALL_FUZZY) == fixed
+    # Too far from saxagliptin to be sure: never guessed.
+    assert correct_text("zagzegibiltor", _ALL_TERMS, _ALL_FUZZY) == "zagzegibiltor"
+
+
+def test_a_mishearing_as_close_to_an_unlisted_drug_is_left_alone():
+    # fluvoxamine (not in the pack) is as likely as fluoxetine.
+    assert correct_text("on fluoxamine", _ALL_TERMS, _ALL_FUZZY) == "on fluoxamine"
+    assert correct_text("on metaprolol", _ALL_TERMS, _ALL_FUZZY) == "on metoprolol"

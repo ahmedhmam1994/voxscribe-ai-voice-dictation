@@ -24,21 +24,19 @@ or any error) goes to Whisper, so dictation never fails because of them.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
 import tarfile
 import tempfile
 import threading
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from core import unsure
+from core import model_files, progress, unsure
 from core.transcribe import looks_like_speech
 
 _APP_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "VoxScribe"
@@ -111,9 +109,9 @@ MODELS: dict[str, SherpaModel] = {
             kind="parakeet",
             folder="sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
             archive="sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
-            archive_bytes=487_170_055,
-            sha256="5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf",
-            download_mb=464,
+            archive_bytes=488_251_891,
+            sha256="a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1",
+            download_mb=466,
             languages=_PARAKEET_V3_LANGUAGES,
             files=("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
         ),
@@ -202,39 +200,52 @@ def remove(model: SherpaModel) -> None:
 
 
 def _download_archive(
-    model: SherpaModel, dest: Path, progress: Callable[[str], None] | None
+    model: SherpaModel, dest: Path, report: progress.Progress | None
 ) -> None:
     """Streams the archive to `dest` (never held in memory) and checks it."""
-    request = urllib.request.Request(model.url, headers={"User-Agent": "VoxScribe"})
-    digest = hashlib.sha256()
-    received = 0
-    with urllib.request.urlopen(request, timeout=30) as response, dest.open("wb") as out:  # noqa: S310 -- fixed github URL
-        while chunk := response.read(1024 * 1024):
-            out.write(chunk)
-            digest.update(chunk)
-            received += len(chunk)
-            if progress:
-                progress(f"Downloading {model.label}... {received * 100 // model.archive_bytes}%")
-    if received != model.archive_bytes:
-        raise OSError(f"The {model.label} download was incomplete. Try again.")
-    if digest.hexdigest() != model.sha256:
-        raise OSError(f"The {model.label} download did not match its checksum. Try again.")
+
+    def on_bytes(done: int) -> None:
+        if report:
+            report(
+                progress.downloading(model.label, done, model.archive_bytes, progress.part(1, 2))
+            )
+
+    with dest.open("wb") as out:
+
+        def start() -> Callable[[bytes], object]:
+            out.seek(0)
+            out.truncate()
+            return out.write
+
+        model_files.fetch(
+            model.url, model.archive_bytes, model.sha256, model.label, start, on_bytes
+        )
 
 
-def download(model: SherpaModel, progress: Callable[[str], None] | None = None) -> None:
+def download(model: SherpaModel, report: progress.Progress | None = None) -> None:
     """Fetches and unpacks one model into MODELS_DIR. Raises OSError when the
     network is unavailable (including when offline mode is on), the download is
     cut short or fails its checksum."""
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="voxscribe-model-", dir=MODELS_DIR) as tmp:
         archive = Path(tmp) / model.archive
-        _download_archive(model, archive, progress)
-        if progress:
-            progress(f"Unpacking {model.label}... this takes a minute")
+        _download_archive(model, archive, report)
+
+        def on_read(done: int) -> None:
+            if report:
+                report(
+                    progress.installing(
+                        model.label, done, model.archive_bytes, progress.part(2, 2)
+                    )
+                )
+
         # Unpack beside the final folder first, so an interrupted unpack never
         # leaves a half-installed model that looks complete.
         staging = Path(tmp) / "unpacked"
-        with tarfile.open(archive, mode="r:bz2") as tar:
+        with (
+            progress.ReadCounter(archive, on_read) as packed,
+            tarfile.open(fileobj=packed, mode="r:bz2") as tar,
+        ):
             tar.extractall(staging, filter="data")  # noqa: S202 -- fixed archive, data filter
         source = staging / model.folder
         if not source.is_dir():

@@ -1,0 +1,31 @@
+# Daily check that the optional models can still be downloaded: the publisher
+# sometimes replaces a file under the same name, and then the app's checksum
+# refuses it. Asks only for sizes and checksums, downloads no model. A failure
+# makes GitHub email the repo owner.
+name: Model files check
+
+on:
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Windows, because the list comes from the app's own code.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compare the published files with the app's checksums
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/check_model_files.py

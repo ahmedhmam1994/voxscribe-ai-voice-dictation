@@ -68,7 +68,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
-    QProgressDialog,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -82,6 +81,7 @@ from PySide6.QtWidgets import (
 
 from app import theme
 from app.ask_key import SelectionGrabber, show_answer_dialog
+from app.download_dialog import DownloadDialog, DownloadThread
 from app.floating_indicator import FloatingIndicator
 from app.hands_free import HandsFreeThread
 from app.insights_page import InsightsPage
@@ -123,6 +123,7 @@ from core import (
     link_import,
     modes,
     network_guard,
+    progress,
     read_aloud,
     replacements,
     screen_context,
@@ -1572,6 +1573,8 @@ class ModelLoaderThread(QThread):
                 self.download.emit(mb, expected_mb)
 
     load_seconds = 0.0
+    downloaded = False  # this load also had to download the model
+    error_type = ""
 
     def run(self) -> None:
         stop = threading.Event()
@@ -1590,6 +1593,7 @@ class ModelLoaderThread(QThread):
                 # since removed) -- fall back rather than loading a model
                 # the user isn't licensed for.
                 model_size = hotkey_settings.DEFAULT_MODEL_SIZE
+            self.downloaded = not is_model_downloaded(model_size)
             threading.Thread(
                 target=self._watch_download, args=(model_size, stop), daemon=True
             ).start()
@@ -1605,32 +1609,12 @@ class ModelLoaderThread(QThread):
                 transcriber = router
         except Exception as exc:  # noqa: BLE001
             stop.set()
+            self.error_type = firstrun.model_error_type(exc)
             self.failed.emit(str(exc))
             return
         stop.set()
         self.load_seconds = time.monotonic() - started
         self.done.emit(transcriber)
-
-
-class DownloadThread(QThread):
-    """Runs one Settings download (the GPU libraries, a speech model) off the UI
-    thread. `work` takes a callback that receives a progress message."""
-
-    status = Signal(str)
-    done = Signal()
-    failed = Signal(str)
-
-    def __init__(self, work, parent=None) -> None:  # noqa: ANN001
-        super().__init__(parent)
-        self._work = work
-
-    def run(self) -> None:
-        try:
-            self._work(self.status.emit)
-        except Exception as exc:  # noqa: BLE001
-            self.failed.emit(str(exc))
-            return
-        self.done.emit()
 
 
 class MicTestThread(QThread):
@@ -2233,14 +2217,13 @@ class MainWindow(QMainWindow):
         hero_text = QVBoxLayout()
         hero_text.setSpacing(2)
         hero_text.addStretch(1)
-        hero_title = QLabel("Hold to talk, anywhere")
-        hero_title.setObjectName("heroTitle")
-        hero_text.addWidget(hero_title)
-        hero_subtitle = QLabel(
-            "Let go, and your words are typed where your cursor is."
-        )
-        hero_subtitle.setObjectName("heroSubtitle")
-        hero_text.addWidget(hero_subtitle)
+        # Both lines follow the talk mode: _update_hotkey_hint() sets them.
+        self._hero_title = QLabel()
+        self._hero_title.setObjectName("heroTitle")
+        hero_text.addWidget(self._hero_title)
+        self._hero_subtitle = QLabel()
+        self._hero_subtitle.setObjectName("heroSubtitle")
+        hero_text.addWidget(self._hero_subtitle)
         hero_text.addStretch(1)
         hero_row.addLayout(hero_text, stretch=1)
 
@@ -2249,13 +2232,23 @@ class MainWindow(QMainWindow):
         status_row = QHBoxLayout()
         self.status_pill = StatusPill()
         status_row.addWidget(self.status_pill)
-        # Shown after two empty dictations in a row: jumps to the mic level test.
+        # Shown when the mic gave no sound, or after two empty dictations in a
+        # row: jumps to the microphone list and its level test.
         self._mic_test_button = QPushButton("Open mic test")
         self._mic_test_button.setObjectName("ghostButton")
         self._mic_test_button.setCursor(Qt.PointingHandCursor)
         self._mic_test_button.clicked.connect(self._open_mic_test)
         self._mic_test_button.hide()
         status_row.addWidget(self._mic_test_button)
+        # Shown when the key was tapped instead of held: some people expect a
+        # press to start and another to stop, so offer exactly that.
+        self._press_once_button = QPushButton("Use press once instead")
+        self._press_once_button.setObjectName("ghostButton")
+        self._press_once_button.setCursor(Qt.PointingHandCursor)
+        self._press_once_button.setToolTip("One press starts, another press stops")
+        self._press_once_button.clicked.connect(self._use_press_once)
+        self._press_once_button.hide()
+        status_row.addWidget(self._press_once_button)
         # First-run model download: a bar that glides along next to the
         # status text, so a slow download reads as moving, not frozen.
         self._model_progress = QProgressBar()
@@ -2678,6 +2671,12 @@ class MainWindow(QMainWindow):
         self._last_peak = 1.0  # loudest sample of the last recording, 0 to 1
         self._released_at = 0.0  # when the key was let go, for release-to-text timing
         self._last_mic_kind = ""
+        self._last_language = "auto"  # the language setting of the last recording
+        self._last_mic_label: str | None = None  # the mic in use, shown on this PC only
+        self._started_by_key = False  # the last recording came from a key, not the button
+        self._preroll_samples = 0  # audio from before the key press ("keep ready")
+        self._spoken_sec = 0.0  # the last recording without that part
+        self._warned_silent_mic: str | None = None
         self._typing_lock = threading.Lock()
         # Set for "how are you? send it": press Enter once that text is typed.
         self._send_after_typing = False
@@ -3032,6 +3031,12 @@ class MainWindow(QMainWindow):
             )
 
     def _update_hotkey_hint(self) -> None:
+        toggle = hotkey_settings.get_talk_mode() == "toggle"
+        self._hero_title.setText("Press to talk, anywhere" if toggle else "Hold to talk, anywhere")
+        self._hero_subtitle.setText(
+            f"{'Press again' if toggle else 'Let go'}, and your words are typed where "
+            "your cursor is."
+        )
         if self._hotkey_registration_error:
             # No room for the icon/badge layout here -- collapse to one
             # full-width error line instead.
@@ -3045,12 +3050,13 @@ class MainWindow(QMainWindow):
             )
         else:
             self._hotkey_hint_icon.show()
+            self._hotkey_hint_prefix.setText("Press" if toggle else "Hold")
             self._hotkey_hint_prefix.show()
             self._hotkey_badge.show()
             self._hotkey_badge.setText(self._hotkey.upper())
             self._hotkey_hint_suffix.setObjectName("hotkeyHint")
             self._hotkey_hint_suffix.setText(
-                "in any app to talk"
+                "in any app to talk, again to stop" if toggle else "in any app to talk"
             )
         self._hotkey_hint_suffix.style().unpolish(self._hotkey_hint_suffix)
         self._hotkey_hint_suffix.style().polish(self._hotkey_hint_suffix)
@@ -3530,9 +3536,10 @@ class MainWindow(QMainWindow):
                 return
             _run_download(
                 f"Download {model.label}?",
-                f"This downloads {model.label} (about {model.download_mb} MB) from the "
-                "sherpa-onnx project on GitHub. Nothing about your voice is sent. Continue?",
-                lambda progress, m=model: engines.download(m, progress),
+                f"This downloads {model.label} (about {model.download_mb} MB) from GitHub. "
+                f"{progress.expected_time(model.download_mb)} "
+                "Nothing about your voice is sent. Continue?",
+                lambda report, m=model: engines.download(m, report),
                 _refresh_engine_rows,
             )
 
@@ -3673,7 +3680,9 @@ class MainWindow(QMainWindow):
             _run_download(
                 "Download GPU libraries?",
                 f"This downloads NVIDIA's CUDA libraries once (about {gpu.APPROX_DOWNLOAD_MB} MB) "
-                "from PyPI, where NVIDIA publishes them. Nothing about your voice is sent. "
+                "from PyPI, where NVIDIA publishes them. "
+                f"{progress.expected_time(gpu.APPROX_DOWNLOAD_MB)} "
+                "Nothing about your voice is sent. "
                 "Continue?",
                 gpu.download_libs,
                 _downloaded,
@@ -5618,6 +5627,7 @@ class MainWindow(QMainWindow):
                 self._apply_voice_app(dialog.chosen_app)
             if dialog.wants_toggle:
                 hotkey_settings.set_talk_mode("toggle")
+                self._refresh_features()
                 kits.set_suggested_kit("accessibility")
                 self._set_status(
                     f"Press {self._hotkey.upper()} once to start and once to stop", "ready"
@@ -6223,6 +6233,7 @@ class MainWindow(QMainWindow):
             "model_ready",
             once=True,
             load=firstrun.seconds_bucket(getattr(loader, "load_seconds", 0.0)),
+            downloaded="yes" if getattr(loader, "downloaded", False) else "no",
         )
         self.record_button.setText("Start Recording")
         self._set_status("Ready", "ready")
@@ -6231,7 +6242,11 @@ class MainWindow(QMainWindow):
         self._startup_banner_ready(True)
 
     def _on_model_load_failed(self, message: str) -> None:
-        firstrun.step("model_failed", code=firstrun.classify_model_error(message))
+        firstrun.step(
+            "model_failed",
+            code=firstrun.classify_model_error(message),
+            error=getattr(getattr(self, "_loader", None), "error_type", ""),
+        )
         self._model_progress.hide()
         self._model_failed = True
         self._set_status("Model failed to load. Click Retry.", "error")
@@ -6452,6 +6467,7 @@ class MainWindow(QMainWindow):
             self._set_status(
                 "Hands-free mode is a Pro feature. Your free sessions are used up.", "error"
             )
+            firstrun.step("pro_wall_seen", code="hands_free")
             self._indicator.flash_error("Hands-free is Pro")
             return
 
@@ -6768,6 +6784,9 @@ class MainWindow(QMainWindow):
             return
 
         self._dictation_started_at = time.time()
+        self._started_by_key = self._hotkey_active_session
+        self._preroll_samples = 0
+        self._press_once_button.hide()
         self._stop_learning_watch()
         firstrun.step("first_press", once=True)
         self._inbox_session, self._inbox_pending = self._inbox_pending, False
@@ -6826,6 +6845,7 @@ class MainWindow(QMainWindow):
             )
         elif not missing:
             self._warned_missing_mic = None
+        self._last_mic_label = device_label(device)
 
         if (
             self._ready_stream is not None
@@ -6837,6 +6857,7 @@ class MainWindow(QMainWindow):
             self._record_rate = self._ready_rate
             self._rate_meter = self._ready_meter
             self._chunks = self._ready_buffer.drain()
+            self._preroll_samples = sum(len(chunk) for chunk in self._chunks)
             self._capturing = True
             self.stream = self._ready_stream
             self.record_button.setText("Stop Recording")
@@ -6928,6 +6949,7 @@ class MainWindow(QMainWindow):
         audio = resample_to_16k(audio, rate)
         self._chunks = []
         self._last_recording_duration = len(audio) / SAMPLE_RATE
+        self._spoken_sec = self._last_recording_duration - self._preroll_samples / rate
         self._last_peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
         self._released_at = time.monotonic()
 
@@ -6942,6 +6964,7 @@ class MainWindow(QMainWindow):
             if hotkey_settings.get_translate_to_english_enabled() and not self._translate_session
             else "transcribe",
         )
+        self._last_language = params[0] or "auto"
         # Kept in memory only, for Try harder; dropped once the text is typed
         # and the redo window passes (core/redo.py).
         self._last_audio = audio
@@ -7518,7 +7541,8 @@ class MainWindow(QMainWindow):
             self._template_session = session
         elif session.feed(text) == "cancel":
             self._template_session = None
-            self._deliver_text("")
+            self.record_button.setEnabled(True)
+            self._set_import_enabled(True)
             self._indicator.hide_indicator()
             self._set_status("Template cancelled", "ready")
             return True
@@ -7580,6 +7604,7 @@ class MainWindow(QMainWindow):
                     release_to_text=firstrun.seconds_bucket(time.monotonic() - self._released_at),
                 )
             self._no_speech_streak = 0
+            self._warned_silent_mic = None
             self._mic_test_button.hide()
             self._refresh_history_feed()
             if inbox_note:
@@ -7601,26 +7626,75 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(700, lambda: read_aloud.speak(text))
             self._after_first_dictation()
         else:
-            # A quick tap of the key is not a failed dictation, so it does not count.
-            if self._last_recording_duration >= 0.6:
-                self._no_speech_streak += 1
-                firstrun.step(
-                    "no_speech",
-                    level=telemetry.level_for_peak(self._last_peak),
-                    mic=self._last_mic_kind,
-                )
+            self._explain_empty_dictation()
+
+    def _explain_empty_dictation(self) -> None:
+        """Nothing to type: says which of the three reasons it was, and what to do."""
+        if self._hands_free is not None:
+            # A phrase that was only "um": no key was held and the mic works.
+            self._set_status("No words in that", "ready")
+            return
+        reason = firstrun.empty_reason(self._spoken_sec, self._last_peak)
+        if reason == "tap":
+            # Not a failed dictation, so it does not count towards the mic test.
+            firstrun.step("tap_too_short")
+            self._mic_test_button.hide()
+            toggle = hotkey_settings.get_talk_mode() == "toggle"
+            if not self._started_by_key:
+                short, text = "Too short", "Too short. Click Start, talk, then click Stop."
+            elif toggle:
+                short = "Talk, then press again"
+                text = "Too short. Press the key, talk, then press it again."
             else:
-                firstrun.step("tap_too_short")
-            key = hotkey_settings.get_hotkey()
-            self._set_status(
-                f"No speech heard. Hold {key.upper()} while you talk, and check the mic in "
-                "Windows Settings, Privacy.",
-                "error",
-            )
-            # Usually a mic that is too quiet, muted or blocked: say so instead of
-            # silently vanishing.
-            self._indicator.flash_error("No speech heard")
-            self._mic_test_button.setVisible(self._no_speech_streak >= 2)
+                short = "Hold the key while you talk"
+                text = "Too short. Hold the key down while you talk, then let go."
+            self._set_status(text, "error")
+            self._indicator.flash_error(short, 3000)
+            self._press_once_button.setVisible(self._started_by_key and not toggle)
+            return
+
+        self._no_speech_streak += 1
+        firstrun.step(
+            "no_speech",
+            level=telemetry.level_for_peak(self._last_peak),
+            mic=self._last_mic_kind,
+            model=self._loaded_model_size,
+            language=self._last_language,
+        )
+        if reason == "silent":
+            mic = firstrun.short_mic_name(self._last_mic_label)
+            self._set_status(f"No sound from {mic}. Is it muted?", "error")
+            self._indicator.flash_error("No sound from your mic", 3000)
+            self._mic_test_button.show()
+            self._warn_silent_mic(mic)
+            return
+        self._set_status("Heard sound but no words. Talk a little louder or closer.", "error")
+        self._indicator.flash_error("No words heard")
+        self._mic_test_button.setVisible(self._no_speech_streak >= 2)
+
+    def _warn_silent_mic(self, mic: str) -> None:
+        """Most people never see the window, only the pill, so the way to fix it is
+        also in a notification. Once per mic, not on every dictation."""
+        if self.isActiveWindow() or self.tray_icon is None or mic == self._warned_silent_mic:
+            return
+        self._warned_silent_mic = mic
+        self._show_balloon(
+            "No sound from your microphone",
+            f"VoxScribe is using {mic}. It may be muted, or blocked in Windows Settings, "
+            "Privacy, Microphone. Click to pick another one or test it.",
+            QSystemTrayIcon.MessageIcon.Warning,
+            8000,
+            self._open_mic_test,
+        )
+
+    def _use_press_once(self) -> None:
+        hotkey_settings.set_talk_mode("toggle")
+        self._press_once_button.hide()
+        self._refresh_features()
+        self._set_idle_status(
+            f"Press {self._hotkey.upper()} to start, press it again to stop. "
+            "You can change this in Settings."
+        )
 
     def _diagnostics_text(self) -> str:
         """The local report behind the report in Settings, About."""
@@ -8446,16 +8520,13 @@ class MainWindow(QMainWindow):
         if not _ask_yes(self, title, question):
             _cancel()
             return
-        progress = QProgressDialog("Starting download...", None, 0, 0, self)
-        progress.setWindowTitle(title.rstrip("?"))
-        progress.setWindowModality(Qt.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.show()
         thread = DownloadThread(work, self)
-        thread.status.connect(progress.setLabelText)
+        window = DownloadDialog(title.rstrip("?"), SETTINGS_DIALOG_STYLESHEET, thread, self)
+        window.show()
 
         def _finished(error: str | None) -> None:
-            progress.close()
+            window.finish()
+            window.deleteLater()
             if error:
                 _cancel()
                 _tell(self, title.rstrip("?"), f"Download failed: {error}")
@@ -8464,6 +8535,13 @@ class MainWindow(QMainWindow):
 
         thread.done.connect(lambda: _finished(None))
         thread.failed.connect(_finished)
+
+        def _cancelled() -> None:
+            window.finish()
+            window.deleteLater()
+            _cancel()
+
+        thread.cancelled.connect(_cancelled)
         thread.finished.connect(thread.deleteLater)
         self._download_thread = thread  # keep a reference while it runs
         thread.start()
@@ -8648,9 +8726,10 @@ class MainWindow(QMainWindow):
                 f"Download {model.label}?",
                 f"This downloads {model.label} (about "
                 f"{assistant.download_bytes(model_id) / 1e9:.1f} GB) from Hugging Face, and the "
-                f"llama.cpp runtime from GitHub, into {assistant.get_folder()}. Nothing about "
+                f"llama.cpp runtime from GitHub, into {assistant.get_folder()}. "
+                f"{progress.expected_time(assistant.download_bytes(model_id) / 1e6)} Nothing about "
                 "you or your text is sent. Continue?",
-                lambda progress: assistant.download(model_id, progress=progress),
+                lambda report: assistant.download(model_id, report),
                 _refresh,
             )
 
@@ -9240,6 +9319,7 @@ class MainWindow(QMainWindow):
         self._feature_buttons["Voice commands"].setText(
             "Change" if hotkey_settings.get_voice_commands_enabled() else "Turn on"
         )
+        self._update_hotkey_hint()
 
     def _turn_on_voice_commands(self) -> None:
         if hotkey_settings.get_voice_commands_enabled():
@@ -9958,6 +10038,7 @@ class MainWindow(QMainWindow):
         if not is_pro and hotkey_settings.get_feature_trials_left("assistant") <= 0:
             self._set_status("The rewrite assistant is a Pro feature", "error")
             self._indicator.flash_error("Rewrite assistant is Pro")
+            firstrun.step("pro_wall_seen", code="assistant")
             return
         if not assistant.is_ready():
             self._set_status("Download the assistant on the Assistant page first", "error")
@@ -10030,6 +10111,7 @@ class MainWindow(QMainWindow):
         if not is_pro and hotkey_settings.get_feature_trials_left(feature) <= 0:
             self._set_status("The Ask key is a Pro feature", "error")
             self._indicator.flash_error("The Ask key is Pro")
+            firstrun.step("pro_wall_seen", code="ask_key")
             return
         if not assistant.is_ready():
             self._set_status("Download the assistant on the Assistant page first", "error")
@@ -10211,6 +10293,7 @@ class MainWindow(QMainWindow):
             self._set_import_enabled(True)
             self._set_status("The Translate key is a Pro feature", "error")
             self._indicator.flash_error("The Translate key is Pro")
+            firstrun.step("pro_wall_seen", code="translate_key")
             return
         if not assistant.translate_ready():
             self.record_button.setEnabled(True)
@@ -10353,6 +10436,7 @@ class MainWindow(QMainWindow):
             "form_fill"
         ) <= 0:
             self._on_transcribed(text, form_checked=True)
+            firstrun.step("pro_wall_seen", code="form_fill")
             # Said after the typing, which shows its own "Typed" status and pill.
             note = "Form fill is a Pro feature, so this was typed as usual"
             self._set_status(note, "ready")

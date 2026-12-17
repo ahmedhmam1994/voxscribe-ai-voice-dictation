@@ -9,6 +9,23 @@ could realistically be upgrading from.
 from __future__ import annotations
 
 WHATS_NEW: dict[str, str] = {
+    "1.9.3": (
+        "- Fixed: the Medical word pack could change a real medical word into another "
+        "one, for example ampicillin into amoxicillin or neuropathic into neuropathy. "
+        "Real drug names and conditions are now left as you said them. Always check "
+        "drug names in a note before you use it.\n"
+        "- Better: the Pro Medical list has over 1,000 terms now (460 before), so more "
+        "misheard drug names are put right, for example embicillin to ampicillin.\n"
+        "- Fixed: downloading speaker labels or the Parakeet v3 speech model always "
+        "failed, because the files had been replaced online.\n"
+        "- New: downloads in Settings show a bar that fills, the speed and the time left, "
+        "and you can cancel them.\n"
+        "- New: if you tap the key instead of holding it, VoxScribe says so and offers "
+        "\"Use press once instead\": one press starts, another stops.\n"
+        "- New: if your microphone sends no sound, VoxScribe names the microphone it is "
+        "using and opens the mic test in one click.\n"
+        "- The Dictation page now says \"Press\" instead of \"Hold\" when you use press once."
+    ),
     "1.9.2": (
         "- New (Pro): Kits, on the new Kits page. One tap sets VoxScribe up for the way "
         "you work: Medical, Legal, Accessibility, Code, or Writer and student. Each kit "

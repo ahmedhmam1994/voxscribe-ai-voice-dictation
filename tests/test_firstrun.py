@@ -55,3 +55,28 @@ def test_feature_sends_only_known_names(monkeypatch):
     firstrun.feature("snippets")
     firstrun.feature("my secret thing")
     assert sent == [("snippets", "feature_used", {"feature": "snippets"})]
+
+
+def test_model_error_type_sends_only_names_from_the_list():
+    class PatientSmithError(Exception):
+        pass
+
+    assert firstrun.model_error_type(OSError("C:/Users/me/secret")) == "OSError"
+    assert firstrun.model_error_type(PatientSmithError("x")) == "other"
+
+
+def test_empty_reason_tells_a_tap_from_a_silent_mic():
+    assert firstrun.empty_reason(0.2, 0.0) == "tap"
+    assert firstrun.empty_reason(0.59, 0.5) == "tap"
+    assert firstrun.empty_reason(0.6, 0.0) == "silent"
+    assert firstrun.empty_reason(2.0, 0.009) == "silent"
+    # A quiet Bluetooth headset peaks around 0.02: that is sound, not silence.
+    assert firstrun.empty_reason(2.0, 0.02) == "no_text"
+    assert firstrun.empty_reason(2.0, 0.5) == "no_text"
+
+
+def test_short_mic_name_drops_the_windows_part_and_fits_one_line():
+    name = firstrun.short_mic_name
+    assert name("Headset (soundcore R50i) (Windows WASAPI)") == "Headset (soundcore R50i)"
+    assert name(None) == name("") == "your microphone"
+    assert len(name("Microphone " + "x" * 80 + " (Windows WASAPI)")) <= 44

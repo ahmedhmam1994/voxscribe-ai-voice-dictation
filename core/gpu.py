@@ -25,9 +25,10 @@ import subprocess
 import tempfile
 import urllib.request
 import zipfile
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from core import progress
 
 LIBS_DIR = Path.home() / "AppData" / "Local" / "VoxScribe" / "gpu"
 APPROX_DOWNLOAD_MB = 1080
@@ -161,18 +162,20 @@ def pick_device(use_gpu: bool) -> tuple[str, str]:
     return "cpu", "int8"
 
 
-def _download_wheel(wheel: _Wheel, dest: Path, progress: Callable[[str], None] | None) -> None:
+def _download_wheel(
+    wheel: _Wheel, dest: Path, report: progress.Progress | None, part: str = ""
+) -> None:
     """Streams one wheel to `dest` (never held in memory) and checks it."""
     request = urllib.request.Request(wheel.url, headers={"User-Agent": "VoxScribe"})
     digest = hashlib.sha256()
     received = 0
     with urllib.request.urlopen(request, timeout=30) as response, dest.open("wb") as out:  # noqa: S310 -- fixed pythonhosted URL
-        while chunk := response.read(1024 * 1024):
+        while chunk := response.read(64 * 1024):
             out.write(chunk)
             digest.update(chunk)
             received += len(chunk)
-            if progress:
-                progress(f"Downloading {wheel.name}... {received * 100 // wheel.size}%")
+            if report:
+                report(progress.downloading(wheel.name, received, wheel.size, part))
     if received != wheel.size:
         raise OSError(f"The {wheel.name} download was incomplete. Try again.")
     if digest.hexdigest() != wheel.sha256:
@@ -191,17 +194,18 @@ def _extract_dlls(wheel_path: Path, libs_dir: Path) -> None:
                         dst.write(chunk)
 
 
-def download_libs(progress: Callable[[str], None] | None = None) -> None:
+def download_libs(report: progress.Progress | None = None) -> None:
     """Fetches NVIDIA's cuBLAS and cuDNN (about 1 GB) into LIBS_DIR. Raises
     OSError when the network is unavailable (including when offline mode is on),
     the download is cut short or fails its checksum."""
     LIBS_DIR.mkdir(parents=True, exist_ok=True)
-    for wheel in _WHEELS:
+    for number, wheel in enumerate(_WHEELS):
+        steps = [progress.part(number * 2 + k, len(_WHEELS) * 2) for k in (1, 2)]
         with tempfile.TemporaryDirectory(prefix="voxscribe-gpu-") as tmp:
             path = Path(tmp) / "wheel.zip"
-            _download_wheel(wheel, path, progress)
-            if progress:
-                progress(f"Unpacking {wheel.name}...")
+            _download_wheel(wheel, path, report, steps[0])
+            if report:
+                report(progress.installing(wheel.name, part=steps[1]))
             _extract_dlls(path, LIBS_DIR)
     if not libs_ready():
         raise OSError("The GPU libraries are incomplete. Try again.")

@@ -16,15 +16,15 @@ helps when the automatic count is off.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import tarfile
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from core import model_files, progress
 
 MODEL_DIR = Path.home() / "AppData" / "Local" / "VoxScribe" / "models" / "diarization"
 
@@ -40,8 +40,8 @@ _EMBEDDING_URL = (
     f"{_RELEASES}/speaker-recongition-models/"
     "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 )
-_EMBEDDING_BYTES = 28_281_164
-_EMBEDDING_SHA256 = "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2"
+_EMBEDDING_BYTES = 28_281_165
+_EMBEDDING_SHA256 = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
 
 SEGMENTATION_MODEL = MODEL_DIR / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
 EMBEDDING_MODEL = MODEL_DIR / "campplus_zh_en_advanced.onnx"
@@ -71,37 +71,34 @@ def _download(
     url: str,
     expected_bytes: int,
     expected_sha256: str,
-    progress: Callable[[str], None] | None,
+    report: progress.Progress | None,
 ) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "VoxScribe"})
-    chunks = []
-    received = 0
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 -- fixed github URL
-        while chunk := response.read(256 * 1024):
-            chunks.append(chunk)
-            received += len(chunk)
-            if progress:
-                progress(f"Downloading speaker model... {received * 100 // expected_bytes}%")
-    data = b"".join(chunks)
-    if len(data) != expected_bytes:
-        raise OSError("The speaker model download was incomplete. Try again.")
-    if hashlib.sha256(data).hexdigest() != expected_sha256:
-        raise OSError("The speaker model download did not match its checksum. Try again.")
-    return data
+    chunks: list[bytes] = []
+
+    def start() -> Callable[[bytes], object]:
+        chunks.clear()
+        return chunks.append
+
+    def on_bytes(done: int) -> None:
+        if report:
+            report(progress.downloading("speaker model", done, expected_bytes))
+
+    model_files.fetch(url, expected_bytes, expected_sha256, "speaker model", start, on_bytes)
+    return b"".join(chunks)
 
 
-def download_models(progress: Callable[[str], None] | None = None) -> None:
+def download_models(report: progress.Progress | None = None) -> None:
     """Fetches the two models into MODEL_DIR. Raises OSError if the network is
     unavailable (including when offline mode is on) or the download is cut short."""
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     if not SEGMENTATION_MODEL.is_file():
         archive = _download(
-            _SEGMENTATION_URL, _SEGMENTATION_ARCHIVE_BYTES, _SEGMENTATION_ARCHIVE_SHA256, progress
+            _SEGMENTATION_URL, _SEGMENTATION_ARCHIVE_BYTES, _SEGMENTATION_ARCHIVE_SHA256, report
         )
         with tarfile.open(fileobj=io.BytesIO(archive), mode="r:bz2") as tar:
             tar.extractall(MODEL_DIR, filter="data")  # noqa: S202 -- fixed archive, data filter
     if not EMBEDDING_MODEL.is_file():
-        data = _download(_EMBEDDING_URL, _EMBEDDING_BYTES, _EMBEDDING_SHA256, progress)
+        data = _download(_EMBEDDING_URL, _EMBEDDING_BYTES, _EMBEDDING_SHA256, report)
         EMBEDDING_MODEL.write_bytes(data)
 
 

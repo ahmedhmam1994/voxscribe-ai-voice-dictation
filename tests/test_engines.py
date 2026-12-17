@@ -320,12 +320,13 @@ def test_download_installs_a_complete_model(tmp_path, monkeypatch):
     base = engines.MODELS["moonshine-ar"]
     data = _archive_for(base, base.files)
     model = _fake_model(base, data)
-    monkeypatch.setattr(engines.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
+    monkeypatch.setattr(engines.model_files.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
     seen = []
     engines.download(model, seen.append)
     assert all((tmp_path / model.folder / name).is_file() for name in model.files)
     assert any("Downloading" in m for m in seen)
-    assert any("Unpacking" in m for m in seen)
+    assert any(m.installing for m in seen)
+    assert seen[-1].done == seen[-1].total == len(data)  # the unpack is measured too
     assert not list(tmp_path.glob("voxscribe-model-*"))  # temp folder cleaned up
 
 
@@ -334,7 +335,7 @@ def test_download_rejects_a_wrong_checksum_and_installs_nothing(tmp_path, monkey
     base = engines.MODELS["moonshine-ar"]
     data = _archive_for(base, base.files)
     model = _fake_model(base, data, sha="0" * 64)
-    monkeypatch.setattr(engines.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
+    monkeypatch.setattr(engines.model_files.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
     with pytest.raises(OSError, match="checksum"):
         engines.download(model)
     assert not (tmp_path / model.folder).exists()
@@ -345,7 +346,7 @@ def test_download_rejects_a_cut_short_file(tmp_path, monkeypatch):
     base = engines.MODELS["moonshine-ar"]
     data = _archive_for(base, base.files)
     model = _fake_model(base, data, size=len(data) + 100)
-    monkeypatch.setattr(engines.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
+    monkeypatch.setattr(engines.model_files.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
     with pytest.raises(OSError, match="incomplete"):
         engines.download(model)
 
@@ -355,7 +356,7 @@ def test_download_rejects_an_archive_missing_files(tmp_path, monkeypatch):
     base = engines.MODELS["moonshine-ar"]
     data = _archive_for(base, base.files[:1])
     model = _fake_model(base, data)
-    monkeypatch.setattr(engines.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
+    monkeypatch.setattr(engines.model_files.urllib.request, "urlopen", lambda *a, **k: _Resp(data))
     with pytest.raises(OSError, match="incomplete"):
         engines.download(model)
 

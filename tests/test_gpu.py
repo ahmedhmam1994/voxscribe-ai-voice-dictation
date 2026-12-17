@@ -73,7 +73,7 @@ def test_download_accepts_a_matching_file(tmp_path, monkeypatch):
     seen = []
     gpu._download_wheel(_wheel_for(data), tmp_path / "w", seen.append)
     assert (tmp_path / "w").read_bytes() == data
-    assert seen[-1] == "Downloading Test... 100%"
+    assert seen[-1] == "Downloading Test... 100% (2 of 2 MB)"
 
 
 def test_download_rejects_a_wrong_checksum(tmp_path, monkeypatch):
