@@ -43,6 +43,26 @@ class TelemetryTest {
     }
 
     @Test
+    fun aDayCountIsOnlySentAsARange() {
+        assertEquals("1", Telemetry.countRange(1))
+        assertEquals("2-5", Telemetry.countRange(2))
+        assertEquals("2-5", Telemetry.countRange(5))
+        assertEquals("6-20", Telemetry.countRange(6))
+        assertEquals("6-20", Telemetry.countRange(20))
+        assertEquals("21+", Telemetry.countRange(21))
+    }
+
+    @Test
+    fun theCountGivesTheLastDayRangeOnANewDay() {
+        // The very first dictation: nothing from before to report.
+        assertEquals(Telemetry.DayCount(1, null), Telemetry.countDictation(null, 0, "2026-12-18"))
+        // Later the same day: counting, nothing to send.
+        assertEquals(Telemetry.DayCount(4, null), Telemetry.countDictation("2026-12-18", 3, "2026-12-18"))
+        // A new day, even days later: the last day's range goes with the day's first dictation.
+        assertEquals(Telemetry.DayCount(1, "6-20"), Telemetry.countDictation("2026-12-18", 7, "2026-12-21"))
+    }
+
+    @Test
     fun noDictationEventGoesOutWhileThePingIsOff() {
         assertEquals(
             emptyList<String>(),

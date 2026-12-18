@@ -14,7 +14,9 @@ import java.util.UUID
  * - "app_launched", at most once a day, when the app or the floating button
  *   starts (the button runs on its own and people rarely open the app itself).
  * - "first_dictation", once per install, the first time a dictation is saved.
- * - "dictated_today", at most once a day, when a dictation is saved that day.
+ * - "dictated_today", at most once a day, when a dictation is saved that day,
+ *   with how many dictations the last day with any had, as a range ("1", "2-5",
+ *   "6-20" or "21+"), so heavy daily use can be told from a single try.
  * - Setup steps, each once per install: "setup_opened", "setup_microphone",
  *   "setup_accessibility", "setup_overlay" and "bubble_started", so it shows
  *   which step new users stop at.
@@ -54,6 +56,24 @@ object Telemetry {
         if (lastDay != today) events += "dictated_today"
         return events
     }
+
+    /** A day's dictation count as a rough range, the only form it is ever sent in. */
+    fun countRange(count: Int): String = when {
+        count <= 1 -> "1"
+        count <= 5 -> "2-5"
+        count <= 20 -> "6-20"
+        else -> "21+"
+    }
+
+    /** The day's count after one more dictation, and the range of the day before when [today] starts a new day. */
+    data class DayCount(val count: Int, val previousRange: String?)
+
+    fun countDictation(countDay: String?, count: Int, today: String): DayCount =
+        if (countDay == today) {
+            DayCount(count + 1, null)
+        } else {
+            DayCount(1, if (countDay != null && count > 0) countRange(count) else null)
+        }
 
     /** The setup pings in the order a new user reaches them. */
     val SETUP_EVENTS = listOf(
@@ -136,6 +156,9 @@ object Telemetry {
     fun sendDictationUsed(context: Context) {
         val app = context.applicationContext
         val today = LocalDate.now().toString()
+        // Counted on the phone every day; only the range of the last day goes out.
+        val day = countDictation(SettingsStore.dictationCountDay(app), SettingsStore.dictationCount(app), today)
+        SettingsStore.setDictationCount(app, today, day.count)
         val events = eventsForDictation(
             enabled = SettingsStore.usagePingEnabled(app),
             firstSent = SettingsStore.firstDictationSent(app),
@@ -146,7 +169,14 @@ object Telemetry {
         // Marked before sending, so two dictations in a row send each event once.
         SettingsStore.setFirstDictationSent(app)
         SettingsStore.setLastDictationDay(app, today)
-        events.forEach { post(app, it) }
+        events.forEach { event ->
+            val range = day.previousRange
+            if (event == "dictated_today" && range != null) {
+                post(app, event, mapOf("previous_day_dictations" to range), note = "how many dictations your last day had, as a range such as 2-5")
+            } else {
+                post(app, event)
+            }
+        }
     }
 
     /** A first-run funnel event (see [FirstRun]): the ping plus a fixed code and the phone's make and memory range. */

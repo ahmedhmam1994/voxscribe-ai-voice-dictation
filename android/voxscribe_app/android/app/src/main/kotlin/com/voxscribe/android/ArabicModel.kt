@@ -65,12 +65,13 @@ class ArabicEngine private constructor(
         val stream = recognizer.createStream("")
         try {
             stream.setOption("language", language)
-            stream.acceptWaveform(samples, SAMPLE_RATE)
+            // Speech that starts right away loses its first words without a short pause in front.
+            stream.acceptWaveform(NemotronInput.withLeadingSilence(samples, language), SAMPLE_RATE)
             // A second of silence flushes the last words out of the streaming model.
             stream.acceptWaveform(FloatArray(SAMPLE_RATE), SAMPLE_RATE)
             stream.inputFinished()
             while (recognizer.isReady(stream)) recognizer.decode(stream)
-            return recognizer.getResult(stream).text.trim()
+            return NemotronInput.cleanText(recognizer.getResult(stream).text.trim(), language)
         } finally {
             stream.release()
         }

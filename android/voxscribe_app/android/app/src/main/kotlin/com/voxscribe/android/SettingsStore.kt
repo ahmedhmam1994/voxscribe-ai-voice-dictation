@@ -24,6 +24,8 @@ object SettingsStore {
     private const val KEY_TAP_HINT_SHOWN = "tap_hint_shown"
     private const val KEY_FIRST_DICTATION_SENT = "first_dictation_sent"
     private const val KEY_LAST_DICTATION_DAY = "last_dictation_day"
+    private const val KEY_DICTATION_COUNT = "dictation_count"
+    private const val KEY_DICTATION_COUNT_DAY = "dictation_count_day"
     private const val KEY_SETUP_EVENTS_SENT = "setup_events_sent"
     private const val KEY_SETUP_SEEN = "setup_seen"
     private const val KEY_BUBBLE_USED = "bubble_used"
@@ -165,6 +167,15 @@ object SettingsStore {
 
     fun setLastDictationDay(context: Context, day: String) {
         prefs(context).edit().putString(KEY_LAST_DICTATION_DAY, day).apply()
+    }
+
+    /** How many dictations were saved on [dictationCountDay] (yyyy-MM-dd), kept on the phone. */
+    fun dictationCount(context: Context): Int = prefs(context).getInt(KEY_DICTATION_COUNT, 0)
+
+    fun dictationCountDay(context: Context): String? = prefs(context).getString(KEY_DICTATION_COUNT_DAY, null)
+
+    fun setDictationCount(context: Context, day: String, count: Int) {
+        prefs(context).edit().putString(KEY_DICTATION_COUNT_DAY, day).putInt(KEY_DICTATION_COUNT, count).apply()
     }
 
     /**

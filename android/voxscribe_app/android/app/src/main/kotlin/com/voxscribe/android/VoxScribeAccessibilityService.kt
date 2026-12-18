@@ -116,7 +116,14 @@ class VoxScribeAccessibilityService : AccessibilityService() {
             }
         }
         refreshBubbleVisibility()
+        // Browsers build the page's tree a moment after focus and the keyboard
+        // opens after that, so look once more when things have settled.
+        visibilityHandler.removeCallbacks(visibilityRecheck)
+        visibilityHandler.postDelayed(visibilityRecheck, VISIBILITY_RECHECK_MS)
     }
+
+    private val visibilityHandler = Handler(Looper.getMainLooper())
+    private val visibilityRecheck = Runnable { refreshBubbleVisibility() }
 
     /**
      * Shows the floating bubble only while the user is editing a text box with
@@ -124,17 +131,39 @@ class VoxScribeAccessibilityService : AccessibilityService() {
      */
     fun refreshBubbleVisibility() {
         val bubble = BubbleService.instance ?: return
-        // Null while windows are switching; keep the current state then.
-        val root = rootInActiveWindow ?: return
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val editing = focused != null &&
-            FieldSafety.allowsDictation(focused.isEditable, focused.isPassword, focused.inputType)
-        focused.recycleCompat()
         val allWindows = windows
+        // Null while windows are switching; keep the current state then.
+        if (rootInActiveWindow == null && allWindows.isEmpty()) return
         // If the phone does not report windows, fall back to focus alone.
         val keyboardOpen = allWindows.isEmpty() ||
             allWindows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        bubble.setFieldFocused(editing && keyboardOpen)
+        bubble.setFieldFocused(keyboardOpen && editingSomewhere(allWindows))
+    }
+
+    /**
+     * True when a text box VoxScribe may type into has input focus. The active
+     * window is not enough: another app's floating button (a second voice app,
+     * a chat head) can be the active window while the user types in a browser,
+     * so every app window is checked, then the box last seen taking focus.
+     */
+    private fun editingSomewhere(allWindows: List<AccessibilityWindowInfo>): Boolean {
+        if (hasEditableFocus(rootInActiveWindow)) return true
+        for (window in allWindows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            if (hasEditableFocus(window.root)) return true
+        }
+        val last = focusedNode ?: return false
+        return last.refresh() && last.isFocused &&
+            FieldSafety.allowsDictation(last.isEditable, last.isPassword, last.inputType)
+    }
+
+    private fun hasEditableFocus(root: AccessibilityNodeInfo?): Boolean {
+        root ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val ok = focused != null &&
+            FieldSafety.allowsDictation(focused.isEditable, focused.isPassword, focused.inputType)
+        focused.recycleCompat()
+        return ok
     }
 
     override fun onInterrupt() {
@@ -142,6 +171,7 @@ class VoxScribeAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        visibilityHandler.removeCallbacks(visibilityRecheck)
         focusedNode.recycleCompat()
         focusedNode = null
         instance = null
@@ -695,6 +725,7 @@ class VoxScribeAccessibilityService : AccessibilityService() {
         private const val MAX_SCREEN_CHARS = 20_000
         // How long the box must stay unchanged before a fix counts, so a word half typed is not learned.
         private const val LEARN_SETTLE_MS = 3_000L
+        private const val VISIBILITY_RECHECK_MS = 400L
         private const val PASTE_SETTLE_MS = 300L
         private val SEND_LABELS = listOf("send", "send message")
         private val SEND_IDS = setOf("send", "send_button", "btn_send", "send_btn", "button_send")

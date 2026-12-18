@@ -167,15 +167,13 @@ class BubbleService : Service() {
         VoxScribeAccessibilityService.instance?.refreshBubbleVisibility()
     }
 
-    /** Sizes the button from the saved setting: an exact square, with the icon padding scaled to match. */
+    /** Sizes the button from the saved setting: an exact square; the view scales its drawing to fit. */
     private fun applySize(view: BubbleView, params: WindowManager.LayoutParams) {
         val size = SettingsStore.bubbleSize(this)
         val density = resources.displayMetrics.density
         val side = (size.dp * density).toInt()
         params.width = side
         params.height = side
-        val pad = (size.paddingDp * density).toInt()
-        view.setPadding(pad, pad, pad, pad)
     }
 
     /** Called when the size setting changes while the button is showing. */
@@ -492,28 +490,21 @@ class BubbleService : Service() {
         when (newState) {
             BubbleState.IDLE -> {
                 view.mode = BubbleView.Mode.ICON
-                view.setImageResource(R.drawable.ic_mic)
-                view.imageTintList = ContextCompat.getColorStateList(this, R.color.vox_on_primary)
-                view.backgroundTintList = ContextCompat.getColorStateList(this, R.color.vox_primary)
+                view.glyph = BubbleView.Glyph.MARK
+                view.accent = ContextCompat.getColor(this, R.color.vox_primary)
                 view.contentDescription = getString(R.string.desc_bubble_idle)
             }
 
             BubbleState.RECORDING -> {
-                // Live mic level instead of the stop icon, so you can see it hears you.
+                // The bars follow the live mic level, so you can see it hears you.
                 view.mode = BubbleView.Mode.LEVEL
-                view.barColor = ContextCompat.getColor(this, R.color.vox_on_primary)
-                view.setImageResource(R.drawable.ic_stop)
-                view.imageTintList = ContextCompat.getColorStateList(this, R.color.vox_on_primary)
-                view.backgroundTintList = ContextCompat.getColorStateList(this, R.color.vox_primary_pressed)
+                view.accent = ContextCompat.getColor(this, R.color.vox_primary)
                 view.contentDescription = getString(R.string.desc_bubble_recording)
             }
 
             BubbleState.TRANSCRIBING -> {
                 view.mode = BubbleView.Mode.WORKING
-                view.barColor = ContextCompat.getColor(this, R.color.vox_on_primary)
-                view.setImageResource(R.drawable.ic_mic)
-                view.imageTintList = ContextCompat.getColorStateList(this, R.color.vox_on_primary)
-                view.backgroundTintList = ContextCompat.getColorStateList(this, R.color.vox_transcribing)
+                view.accent = ContextCompat.getColor(this, R.color.vox_transcribing)
                 view.contentDescription = getString(R.string.desc_bubble_transcribing)
             }
         }
@@ -546,13 +537,11 @@ class BubbleService : Service() {
                 view.animate().scaleX(1f).scaleY(1f).setDuration(280)
                     .setInterpolator(OvershootInterpolator(2.2f)).start()
             }
-            view.setImageResource(R.drawable.ic_check)
-            view.imageTintList = ContextCompat.getColorStateList(this, R.color.vox_on_primary)
-            view.backgroundTintList = ContextCompat.getColorStateList(this, R.color.vox_primary)
+            view.glyph = BubbleView.Glyph.CHECK
+            view.accent = ContextCompat.getColor(this, R.color.vox_primary)
         } else {
-            view.setImageResource(R.drawable.ic_alert)
-            view.imageTintList = ContextCompat.getColorStateList(this, R.color.vox_on_error)
-            view.backgroundTintList = ContextCompat.getColorStateList(this, R.color.vox_error)
+            view.glyph = BubbleView.Glyph.ALERT
+            view.accent = ContextCompat.getColor(this, R.color.vox_error)
             shake()
         }
         watchHandler.removeCallbacks(endFlash)

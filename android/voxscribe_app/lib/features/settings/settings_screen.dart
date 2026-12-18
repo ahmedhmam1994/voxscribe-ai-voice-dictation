@@ -68,7 +68,7 @@ class SettingsScreen extends StatelessWidget {
   final Future<void> Function(String url)? openLink;
 
   static const _privacyUrl =
-      'https://voxscribe-ai-voice-dictation.vercel.app/privacy-at-a-glance.html';
+      'https://voxscribe.dev/privacy-at-a-glance';
 
   @override
   Widget build(BuildContext context) {

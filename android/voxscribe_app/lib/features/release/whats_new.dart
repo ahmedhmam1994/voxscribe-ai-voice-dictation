@@ -1,6 +1,11 @@
 /// What each version added. A version with no entry here shows no "what's
 /// new" sheet on first launch, so a quiet bug fix stays quiet.
 const whatsNewByVersion = <String, List<String>>{
+  '1.2.3': [
+    'A new look for the floating button: a dark rounded square with the VoxScribe mark, so it no longer looks like a chat app\'s mic button. The bars follow your voice while it listens and turn amber while it writes.',
+    'Arabic, Japanese, Russian and the other languages on the Nemotron model miss fewer of your first words when you start talking right away. Chinese no longer gets stray Thai letters.',
+    'The floating button now shows up in browser text boxes as soon as the keyboard opens, even when another app has its own floating button on screen. Before, you sometimes had to turn the button off and on from the notification.',
+  ],
   '1.2.2': [
     'Uses far less memory between dictations (about 80 MB instead of 900 MB on our test phone), so Android is much less likely to close the floating button. After a few quiet minutes, the first dictation takes about 2 seconds longer while the speech model loads.',
     'Speech model downloads show the time left.',

@@ -16,7 +16,7 @@ publish_to: 'none'
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.2.2+10
+version: 1.2.3+11
 
 environment:
   sdk: ^3.13.5
@@ -50,6 +50,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Screenshots for the Restricted setting steps in setup.
+  assets:
+    - assets/setup/
 
   # Inter, bundled so the app never fetches fonts (SIL Open Font License,
   # see assets/fonts/Inter-OFL.txt).

@@ -10,7 +10,7 @@
 - Speech engines: Whisper through faster-whisper on the Windows CPU; IBM Granite Speech and NVIDIA Nemotron on Android.
 - Languages: about 28 on Windows plus auto-detect, 21 on Android.
 - Typing: text is typed with keystrokes, not pasted, so the clipboard is untouched. Password fields are skipped.
-- Current versions: Windows 1.9.2, Android 1.2.2.
+- Current versions: Windows 1.9.3, Android 1.2.3.
 - Developer: Ahmed Hmam, independent developer. Source: https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation
 
 ## Good fit for

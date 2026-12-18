@@ -176,6 +176,35 @@ void main() {
     expect(platform.calls, ['openAccessibilitySettings', 'openAppInfo']);
   });
 
+  testWidgets('the restricted steps show the warning, then the App info menu', (
+    tester,
+  ) async {
+    await _openSetup(
+      tester,
+      const SetupStatus(
+        microphone: true,
+        accessibility: false,
+        accessibilityRestricted: true,
+        overlay: false,
+        bubbleRunning: false,
+      ),
+    );
+
+    Finder shot(String name) => find.byWidgetPredicate(
+      (w) =>
+          w is Image &&
+          w.image is AssetImage &&
+          (w.image as AssetImage).assetName == 'assets/setup/$name.webp',
+    );
+    expect(shot('restricted-denied'), findsOneWidget);
+    expect(shot('restricted-allow'), findsNothing);
+
+    await tester.tap(find.text('Open accessibility settings'));
+    await tester.pumpAndSettle();
+    expect(shot('restricted-denied'), findsNothing);
+    expect(shot('restricted-allow'), findsOneWidget);
+  });
+
   testWidgets('a phone installed from a store never mentions App info', (
     tester,
   ) async {
@@ -357,9 +386,7 @@ void main() {
     expect(find.text('Show floating button'), findsOneWidget);
   });
 
-  testWidgets('Xiaomi tips open Autostart and go away on Done', (
-    tester,
-  ) async {
+  testWidgets('Xiaomi tips open Autostart and go away on Done', (tester) async {
     useTallScreen(tester);
     final platform = await _openSetup(
       tester,

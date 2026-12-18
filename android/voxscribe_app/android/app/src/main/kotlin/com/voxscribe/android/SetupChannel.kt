@@ -53,6 +53,9 @@ class SetupChannel(private val activity: Activity) : MethodChannel.MethodCallHan
                 result.success(null)
             }
             "openAppInfo" -> {
+                // The second half of the Restricted setting fix: shows how many get this far.
+                // App info is also opened from the battery notice, once Accessibility is on.
+                if (!BubblePermissions.isAccessibilityServiceEnabled(activity)) asked("app_info")
                 activity.startActivity(BubblePermissions.appInfoIntent(activity))
                 result.success(null)
             }
