@@ -10,7 +10,15 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 
-  gtag('config', 'G-J19HV65Q6T');
+  // Visiting any page with ?internal=1 marks this browser as the site owner's
+  // (?internal=0 undoes it), so those visits are labelled internal in Analytics.
+  var vsInternal = false;
+  try {
+    var vsMark = /[?&]internal=([01])/.exec(location.search);
+    if (vsMark) localStorage.setItem('vs_internal', vsMark[1]);
+    vsInternal = localStorage.getItem('vs_internal') === '1';
+  } catch (e) {}
+  gtag('config', 'G-J19HV65Q6T', vsInternal ? { traffic_type: 'internal' } : {});
 </script>
 <title>Offline Whisper Dictation for Windows: VoxScribe</title>
 <meta name="description" content="Run OpenAI's Whisper locally to dictate into any Windows app. Model sizes, real speeds on a CPU-only laptop, and which to pick. Free and open source.">

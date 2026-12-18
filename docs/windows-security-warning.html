@@ -10,7 +10,15 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 
-  gtag('config', 'G-J19HV65Q6T');
+  // Visiting any page with ?internal=1 marks this browser as the site owner's
+  // (?internal=0 undoes it), so those visits are labelled internal in Analytics.
+  var vsInternal = false;
+  try {
+    var vsMark = /[?&]internal=([01])/.exec(location.search);
+    if (vsMark) localStorage.setItem('vs_internal', vsMark[1]);
+    vsInternal = localStorage.getItem('vs_internal') === '1';
+  } catch (e) {}
+  gtag('config', 'G-J19HV65Q6T', vsInternal ? { traffic_type: 'internal' } : {});
 </script>
 <title>Why Windows Warns About the VoxScribe Installer</title>
 <meta name="description" content="VoxScribe is free and unsigned, so Windows SmartScreen may warn you once. What it means, how to skip it with winget or Scoop, and how to check the file.">

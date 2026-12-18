@@ -10,7 +10,15 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 
-  gtag('config', 'G-J19HV65Q6T');
+  // Visiting any page with ?internal=1 marks this browser as the site owner's
+  // (?internal=0 undoes it), so those visits are labelled internal in Analytics.
+  var vsInternal = false;
+  try {
+    var vsMark = /[?&]internal=([01])/.exec(location.search);
+    if (vsMark) localStorage.setItem('vs_internal', vsMark[1]);
+    vsInternal = localStorage.getItem('vs_internal') === '1';
+  } catch (e) {}
+  gtag('config', 'G-J19HV65Q6T', vsInternal ? { traffic_type: 'internal' } : {});
 </script>
 <title>Arabic Voice Typing for Windows, Free and Offline: VoxScribe</title>
 <meta name="description" content="Dictate in Arabic on Windows with a free, offline app. VoxScribe uses Whisper, has an Arabic language setting, and types into any app.">
