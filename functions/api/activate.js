@@ -10,12 +10,16 @@
 // One key unlocks two Windows PCs and two Android phones: each platform has its own slots.
 // action "deactivate" frees this device's slot, so a key can move to a new PC or phone.
 //
+// License ids in the Redis set "cancelled_licenses" can't be activated on a new device. Devices
+// that already hold a slot are not affected.
+//
 // Verifies the key's Ed25519 signature itself (same public key as core/license.py) rather than
 // trusting the client.
 
 const PUBLIC_KEY_HEX = "3c99649247537fb1a3ecd9e7ba0987ee1c3bdae92b911dae9eeb58095b3e2edc";
 const LICENSE_ID_LEN = 8;
 const SIGNATURE_LEN = 64;
+const CANCELLED_SET = "cancelled_licenses";
 
 // RFC 4648 base32, the alphabet Python's base64.b32decode uses, so keys made by
 // scripts/generate_license_key.py decode the same here.
@@ -121,6 +125,13 @@ export async function onRequest({ request, env }) {
 
     const holders = await Promise.all(slots.map((slot) => upstash(env, ["get", slot])));
     if (holders.includes(safeHardwareId)) return reply(200, { ok: true, message: "already_this_device" });
+
+    if (Number(await upstash(env, ["sismember", CANCELLED_SET, licenseId]))) {
+      return reply(410, {
+        ok: false,
+        message: "This key has been cancelled. Please contact hello@voxscribe.dev.",
+      });
+    }
 
     // SET ... NX claims a slot only if nobody holds it, in one step, so two
     // devices activating at the same moment can't both win the same slot.
