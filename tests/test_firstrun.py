@@ -15,7 +15,11 @@ def test_mic_errors_map_to_fixed_codes():
     assert firstrun.classify_mic_error("Permission denied") == "denied"
     assert firstrun.classify_mic_error("No default input device available") == "no_device"
     assert firstrun.classify_mic_error("Device unavailable, in use by another app") == "busy"
-    assert firstrun.classify_mic_error("PortAudioError -9999") == "other"
+    assert firstrun.classify_mic_error("PortAudioError -9999") == "driver"
+    assert firstrun.classify_mic_error("Invalid number of channels [-9998]") == "channels"
+    assert firstrun.classify_mic_error("Invalid sample rate [-9997]") == "rate"
+    assert firstrun.classify_mic_error("host error -9999: x [WASAPI -2147024891]") == "denied"
+    assert firstrun.classify_mic_error("boom") == "other"
 
 
 def test_hotkey_errors_map_to_fixed_codes():

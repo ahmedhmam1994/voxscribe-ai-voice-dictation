@@ -10,7 +10,7 @@ import math
 import queue
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 import numpy as np
 import sounddevice as sd
@@ -207,6 +207,127 @@ def device_native_samplerate(device: int | None) -> int:
         return SAMPLE_RATE
 
 
+def _close_quietly(stream) -> None:  # noqa: ANN001
+    try:
+        stream.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _try_open(device, rate: int, channels: int, make_callback, extra=None, **kwargs):  # noqa: ANN001, ANN003
+    stream = sd.InputStream(
+        samplerate=rate,
+        channels=channels,
+        dtype="float32",
+        device=device,
+        callback=make_callback(rate, device),
+        **({"extra_settings": extra} if extra is not None else {}),
+        **kwargs,
+    )
+    try:
+        stream.start()
+    except Exception:
+        _close_quietly(stream)
+        raise
+    return stream
+
+
+def _other_ways(device: int | None) -> Generator[tuple, None, None]:
+    """(device, rate, channels, extra_settings) to try when the usual way to
+    open `device` failed: its own channel count, then with Windows converting
+    the format, then the same microphone through the older Windows interfaces."""
+    if device is None:
+        return
+    info = sd.query_devices(device)
+    hostapis = sd.query_hostapis()
+    channels = max(1, int(info["max_input_channels"]))
+    rate = int(round(info["default_samplerate"]))
+    if channels > 1:
+        yield device, rate, channels, None
+    if hostapis[info["hostapi"]]["name"] == "Windows WASAPI":
+        yield device, rate, 1, sd.WasapiSettings(auto_convert=True)
+    for api in ("Windows DirectSound", "MME"):
+        for idx, other in enumerate(sd.query_devices()):
+            name = str(other["name"])
+            # MME cuts names to 31 characters.
+            same = name == info["name"] or (len(name) >= 31 and info["name"].startswith(name))
+            if (
+                same
+                and idx != device
+                and other["max_input_channels"] > 0
+                and hostapis[other["hostapi"]]["name"] == api
+            ):
+                yield idx, int(round(other["default_samplerate"])), 1, None
+
+
+def open_input_stream(
+    device: int | None,
+    make_callback: Callable[[int, int | None], Callable],
+    refresh: Callable[[], int | None] | None = None,
+    **kwargs,  # noqa: ANN003
+) -> tuple[sd.InputStream, int, int | None]:
+    """Opens and starts a microphone; returns (stream, rate, device really used).
+
+    Some microphones refuse the first attempt: the device list is from when the
+    app started and the default has changed since, or the driver does not accept
+    one channel. So after a failure the list is read again (`refresh` does that
+    and returns the device to use; leave it out while any other stream is open,
+    because reading it again closes every stream), then the ways in _other_ways
+    are tried. Never moves to a different microphone by itself. When nothing
+    works, the first error is raised. `make_callback(rate, device)` builds the
+    callback for each attempt."""
+    try:
+        rate = device_native_samplerate(device)
+        return _try_open(device, rate, 1, make_callback, **kwargs), rate, device
+    except Exception as exc:  # noqa: BLE001
+        first_error = exc
+    if mic_blocked_by_windows():
+        raise first_error
+    if refresh is not None:
+        try:
+            device = refresh()
+            rate = device_native_samplerate(device)
+            return _try_open(device, rate, 1, make_callback, **kwargs), rate, device
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        ways = list(_other_ways(device))
+    except Exception:  # noqa: BLE001
+        ways = []
+    for other, rate, channels, extra in ways:
+        try:
+            stream = _try_open(other, rate, channels, make_callback, extra, **kwargs)
+            return stream, rate, other
+        except Exception:  # noqa: BLE001
+            continue
+    raise first_error
+
+
+_MIC_CONSENT_KEY = (
+    r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+)
+
+
+def mic_blocked_by_windows() -> bool:
+    """Whether Windows Settings, Privacy, Microphone is off for desktop apps."""
+    try:
+        import winreg
+    except ImportError:
+        return False
+    for root, path in (
+        (winreg.HKEY_LOCAL_MACHINE, _MIC_CONSENT_KEY),
+        (winreg.HKEY_CURRENT_USER, _MIC_CONSENT_KEY),
+        (winreg.HKEY_CURRENT_USER, _MIC_CONSENT_KEY + r"\NonPackaged"),
+    ):
+        try:
+            with winreg.OpenKey(root, path) as key:
+                if str(winreg.QueryValueEx(key, "Value")[0]).lower() == "deny":
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 # Some drivers deliver more samples per second than the rate they report: a
 # laptop's built-in Conexant mic sent about 88,000 a second at a reported
 # 44,100 (and 96,000 at 48,000), on every host API. Trusting the reported
@@ -301,26 +422,22 @@ def peak_levels(
     """
     if device is None:
         device = _default_input_device()
-    rate = device_native_samplerate(device)
-    chunk_size = max(1, int(rate * chunk_ms / 1000))
+    chunk_size = max(1, int(device_native_samplerate(device) * chunk_ms / 1000))
 
     audio_q: "queue.Queue[np.ndarray]" = queue.Queue()
 
     def _callback(indata, frame_count, time_info, status):  # noqa: ANN001
         audio_q.put(indata[:, 0].copy())
 
-    stream = sd.InputStream(
-        samplerate=rate,
-        blocksize=chunk_size,
-        channels=1,
-        dtype="float32",
-        device=device,
-        callback=_callback,
+    stream, _rate, _device = open_input_stream(
+        device, lambda rate, dev: _callback, blocksize=chunk_size
     )
-    with stream:
+    try:
         while True:
             chunk = audio_q.get()
             yield float(np.abs(chunk).max()) if len(chunk) else 0.0
+    finally:
+        _close_quietly(stream)
 
 
 def frames(

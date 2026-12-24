@@ -19,7 +19,11 @@ import sounddevice as sd
 from PySide6.QtCore import QThread, Signal
 
 from core import hands_free
-from core.audio_capture import RateMeter, device_native_samplerate
+from core.audio_capture import (
+    RateMeter,
+    device_native_samplerate,
+    open_input_stream,
+)
 from core.crash_reporter import LOG_DIR
 from core.vad import SileroVAD
 
@@ -93,7 +97,10 @@ class HandsFreeThread(QThread):
         try:
             vad = SileroVAD(threshold=hands_free.VAD_THRESHOLD, use_agc=True)
             meter = RateMeter(device_native_samplerate(self._device), self._device)
-            _rate, stream = self._open(self._device, callback)
+            rate, stream = self._open(self._device, callback)
+            if rate != meter.reported:
+                # Opened another way, at another rate (open_input_stream).
+                meter = RateMeter(rate)
         except Exception as exc:  # noqa: BLE001
             self._log_failure(exc)
             self.failed.emit(str(exc) or type(exc).__name__)
@@ -152,11 +159,7 @@ class HandsFreeThread(QThread):
 
     @staticmethod
     def _open(device: int | None, callback) -> tuple[int, sd.InputStream]:  # noqa: ANN001
-        rate = device_native_samplerate(device)
-        stream = sd.InputStream(
-            samplerate=rate, channels=1, dtype="float32", device=device, callback=callback
-        )
-        stream.start()
+        stream, rate, _device = open_input_stream(device, lambda rate, dev: callback)
         return rate, stream
 
     def _transcribe(self, audio: np.ndarray) -> str:

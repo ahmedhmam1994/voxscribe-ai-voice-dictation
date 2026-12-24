@@ -259,3 +259,101 @@ def test_cpu_errors_are_not_swallowed(monkeypatch):
 
     with pytest.raises(RuntimeError):
         t.transcribe((np.ones(16000) * 0.5).astype("float32"))
+
+
+def _locked_until(monkeypatch, polls):
+    """model.bin is held by another program for the first `polls` checks."""
+    state = {"n": 0}
+
+    def locked(_size):
+        state["n"] += 1
+        return state["n"] <= polls
+
+    monkeypatch.setattr(transcribe, "_model_bin_locked", locked)
+    return state
+
+
+def test_a_long_antivirus_lock_is_waited_out_and_nothing_is_deleted(monkeypatch, tmp_path):
+    cache = _make_model_bin("small", tmp_path, monkeypatch)
+    sleeps, said = [], []
+    monkeypatch.setattr(transcribe.time, "sleep", lambda s: sleeps.append(s))
+    lock = _locked_until(monkeypatch, 31)
+
+    def fake_model(*a, **k):
+        if lock["n"] <= 31:
+            raise RuntimeError("Unable to open file 'model.bin' in model 'x'")
+        return object()
+
+    monkeypatch.setattr(transcribe, "WhisperModel", fake_model)
+    transcribe.load_transcriber("small", on_wait=said.append)
+    assert sum(sleeps) == 60
+    assert len(said) == 1 and "Waiting for Windows" in said[0]
+    assert cache.exists()
+
+
+def test_a_file_that_stays_locked_is_never_deleted(monkeypatch, tmp_path):
+    cache = _make_model_bin("small", tmp_path, monkeypatch)
+    sleeps = []
+    monkeypatch.setattr(transcribe.time, "sleep", lambda s: sleeps.append(s))
+    _locked_until(monkeypatch, 10**6)
+
+    def fake_model(*a, **k):
+        raise RuntimeError("Unable to open file 'model.bin' in model 'x'")
+
+    monkeypatch.setattr(transcribe, "WhisperModel", fake_model)
+    with pytest.raises(RuntimeError, match="Unable to open"):
+        transcribe.load_transcriber("small")
+    assert sum(sleeps) == 180
+    assert (cache / "snapshots" / "abc" / "model.bin").exists()
+
+
+def test_a_readable_model_file_is_not_locked(monkeypatch, tmp_path):
+    _make_model_bin("small", tmp_path, monkeypatch)
+    assert transcribe._model_bin_locked("small") is False
+    assert transcribe._model_bin_locked("base") is False
+
+
+class ConnectError(Exception):
+    pass
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConnectError("reset"), RuntimeError("Cannot send a request, as the client has been closed.")],
+)
+def test_a_dropped_connection_is_tried_again(monkeypatch, tmp_path, error):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    sleeps, calls = [], {"n": 0}
+    monkeypatch.setattr(transcribe.time, "sleep", lambda s: sleeps.append(s))
+
+    def fake_model(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise error
+        return object()
+
+    monkeypatch.setattr(transcribe, "WhisperModel", fake_model)
+    transcribe.load_transcriber("small")
+    assert (calls["n"], sleeps) == (2, [2])
+
+
+def test_no_connection_at_all_still_fails(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    sleeps = []
+    monkeypatch.setattr(transcribe.time, "sleep", lambda s: sleeps.append(s))
+
+    def fake_model(*a, **k):
+        raise ConnectError("offline")
+
+    monkeypatch.setattr(transcribe, "WhisperModel", fake_model)
+    with pytest.raises(ConnectError):
+        transcribe.load_transcriber("small")
+    assert sleeps == [2, 8]
+
+
+@pytest.mark.skipif(transcribe.os.name != "nt", reason="Windows only")
+def test_symlinks_are_off_for_model_downloads(tmp_path):
+    from huggingface_hub import file_download
+
+    assert file_download.are_symlinks_supported(tmp_path) is False
+    assert str(tmp_path) not in file_download._are_symlinks_supported_in_dir

@@ -9,6 +9,19 @@ could realistically be upgrading from.
 from __future__ import annotations
 
 WHATS_NEW: dict[str, str] = {
+    "1.9.4": (
+        "- Fixed: on some PCs the first start ended with \"Model failed to load\", because "
+        "another program, usually antivirus, was still checking the new model file. "
+        "VoxScribe now waits for it. A second cause, a Windows permission "
+        "error during the download, is fixed too.\n"
+        "- Fixed: if the connection drops during the first download, VoxScribe tries again "
+        "by itself.\n"
+        "- Better: when a microphone does not open the first time, VoxScribe looks again and "
+        "tries other ways to open it. If Windows is blocking the microphone, it says so and "
+        "opens the right Windows setting.\n"
+        "- New: a short tip after a dictation now and then, about something VoxScribe can do. "
+        "At most one a day, each only once. Turn it off in Settings, General."
+    ),
     "1.9.3": (
         "- Fixed: the Medical word pack could change a real medical word into another "
         "one, for example ampicillin into amoxicillin or neuropathic into neuropathy. "

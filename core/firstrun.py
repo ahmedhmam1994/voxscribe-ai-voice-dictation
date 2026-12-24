@@ -57,13 +57,18 @@ def model_error_type(exc: BaseException) -> str:
 
 def classify_mic_error(message: str) -> str:
     text = (message or "").lower()
-    if any(k in text for k in ("permission", "access is denied", "privacy", "not allowed")):
+    # -2147024891 is Windows' own "access denied", which PortAudio passes on as a number.
+    denied = ("permission", "access is denied", "privacy", "not allowed", "-2147024891")
+    if any(k in text for k in denied):
         return "denied"
     missing = ("no default", "no device", "not found", "invalid device", "no input")
     if any(k in text for k in missing):
         return "no_device"
     if any(k in text for k in ("busy", "in use", "exclusive", "already")):
         return "busy"
+    for number, code in (("-9998", "channels"), ("-9997", "rate"), ("-9999", "driver")):
+        if number in text:
+            return code
     return "other"
 
 

@@ -49,6 +49,7 @@
 {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
  {"@type": "Question", "name": "Why does Windows warn me about the VoxScribe installer?", "acceptedAnswer": {"@type": "Answer", "text": "VoxScribe is a free app without a paid code-signing certificate, so Windows SmartScreen has no reputation for the file yet and asks you to confirm. Click More info, then Run anyway."}},
  {"@type": "Question", "name": "Can I install VoxScribe without the warning?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Install it with winget (winget install ahmedhmam1994.VoxScribe) or Scoop. The warning is attached to files downloaded through a browser, so package managers usually skip it."}},
+ {"@type": "Question", "name": "What if Smart App Control blocked VoxScribe?", "acceptedAnswer": {"@type": "Answer", "text": "Smart App Control is a stricter protection on some Windows 11 PCs, with no Run anyway button. It blocks unsigned apps, and VoxScribe is not signed yet, so it will most likely not run on that PC for now. Install the free version first to check before buying Pro."}},
  {"@type": "Question", "name": "Does the VoxScribe installer need admin rights?", "acceptedAnswer": {"@type": "Answer", "text": "No. It installs for your user only, adds no services, drivers or startup entries, and uninstalls from Windows Settings, Apps."}}
 ]}
 </script>
@@ -72,6 +73,12 @@
     </ol>
   </div>
   <p>You only see this once. Updates you install later may show it again, because each new version is a new file to Windows.</p>
+
+  <h2 id="smart-app-control">If it says "Smart App Control blocked an app"</h2>
+  <p>This is a different, stricter protection that only some Windows 11 PCs have turned on. Its message has <strong>no "Run anyway" button</strong>. It blocks apps that are not signed unless Microsoft already knows them, and VoxScribe is not signed yet. It does not mean a virus was found.</p>
+  <p><strong>On a PC with Smart App Control on, VoxScribe will most likely not install or run for now.</strong> Installing with winget or Scoop does not get around it, and Windows has no way to allow a single app.</p>
+  <p>To check your PC, open <strong>Windows Security</strong>, then <strong>App &amp; browser control</strong>, then <strong>Smart App Control settings</strong>. If it says <strong>On</strong>, this affects you. If it says Off or Evaluation, or the setting is not there, it does not. Windows 10 does not have it.</p>
+  <p>We don't suggest turning it off just for VoxScribe: it protects the whole PC, and on some versions of Windows it can't be turned back on without a reset. <strong>If you are thinking about Pro, install the free version first</strong> to make sure it runs on your PC.</p>
 
   <h2>Why it happens</h2>
   <p>Windows SmartScreen trusts a program in one of two ways: it is signed with a certificate that costs hundreds of dollars a year, or enough people have already downloaded that exact file. VoxScribe is free, open source and made by one person, so it has neither yet. The warning says "we don't know this file", not "this file is harmful".</p>

@@ -34,11 +34,13 @@ from PySide6.QtCore import (
     Qt,
     QThread,
     QTimer,
+    QUrl,
     Signal,
 )
 from PySide6.QtGui import (
     QAction,
     QColor,
+    QDesktopServices,
     QIcon,
     QKeySequence,
     QPainter,
@@ -135,6 +137,7 @@ from core import (
     telemetry,
     templates,
     term_packs,
+    tips,
     transcript_export,
     translate,
     unsure,
@@ -152,6 +155,8 @@ from core.audio_capture import (
     device_native_samplerate,
     find_input_device,
     list_input_devices,
+    mic_blocked_by_windows,
+    open_input_stream,
     peak_levels,
     resample_to_16k,
     resolve_input_device,
@@ -1598,7 +1603,9 @@ class ModelLoaderThread(QThread):
                 target=self._watch_download, args=(model_size, stop), daemon=True
             ).start()
             transcriber = load_transcriber(
-                model_size, use_gpu=hotkey_settings.get_gpu_acceleration_enabled()
+                model_size,
+                use_gpu=hotkey_settings.get_gpu_acceleration_enabled(),
+                on_wait=self.progress.emit,
             )
             engine = hotkey_settings.get_speech_engine()
             if engine != engines.SPEECH_ENGINE_WHISPER:
@@ -4272,6 +4279,15 @@ class MainWindow(QMainWindow):
         hands_free_hint.setObjectName("settingsHint")
         hands_free_hint.setWordWrap(True)
 
+        tips_checkbox = QCheckBox("Show a tip now and then")
+        tips_checkbox.setChecked(hotkey_settings.get_tips_enabled())
+        tips_hint = QLabel(
+            "After a dictation, a short notification about something VoxScribe can do. "
+            "At most one a day, and each tip only once."
+        )
+        tips_hint.setObjectName("settingsHint")
+        tips_hint.setWordWrap(True)
+
         read_back_checkbox = QCheckBox("Read each dictation aloud")
         read_back_checkbox.setChecked(hotkey_settings.get_read_back_enabled())
         read_back_hint = QLabel(
@@ -4648,6 +4664,11 @@ class MainWindow(QMainWindow):
                 changes.append(
                     "Unsure words will be underlined." if new_unsure else "Unsure-word marks off."
                 )
+
+            new_tips = tips_checkbox.isChecked()
+            if new_tips != hotkey_settings.get_tips_enabled():
+                hotkey_settings.set_tips_enabled(new_tips)
+                changes.append("Tips on." if new_tips else "Tips off.")
 
             new_read_back = read_back_checkbox.isChecked()
             if new_read_back != hotkey_settings.get_read_back_enabled():
@@ -5054,6 +5075,7 @@ class MainWindow(QMainWindow):
         startup_fold = general.add(
             _SettingsFold("Startup", (auto_start_checkbox, open_window_checkbox))
         )
+        general.add(_SettingsRow(tips_checkbox, None, tips_hint))
         general.add(_SettingsRow(
             "Appearance", _fit(appearance_combo),
             below=(_changed_note(appearance_combo, hotkey_settings.get_appearance()),),
@@ -6873,31 +6895,35 @@ class MainWindow(QMainWindow):
         # some devices/drivers (e.g. a laptop's internal mic falling back to
         # when a Bluetooth headset isn't connected) reject a forced 16kHz
         # request outright. Resample down to 16kHz for Whisper after capture.
-        self._record_rate = device_native_samplerate(device)
-        meter = self._rate_meter = RateMeter(self._record_rate, device)
+        def make_callback(rate, dev):  # noqa: ANN001, ANN202
+            meter = self._rate_meter = RateMeter(rate, dev)
+            chunks = self._chunks = []
 
-        def callback(indata, frames, time_info, status):  # noqa: ANN001
-            meter.add(frames)
-            chunk = indata[:, 0].copy()
-            self._chunks.append(chunk)
-            self._indicator.feed_audio(chunk)
+            def callback(indata, frames, time_info, status):  # noqa: ANN001
+                meter.add(frames)
+                chunk = indata[:, 0].copy()
+                chunks.append(chunk)
+                self._indicator.feed_audio(chunk)
+
+            return callback
+
+        def refresh() -> int | None:
+            sd._terminate()
+            sd._initialize()
+            return resolve_input_device(
+                hotkey_settings.get_input_device(), hotkey_settings.get_input_device_name()
+            )
 
         try:
-            self.stream = sd.InputStream(
-                samplerate=self._record_rate,
-                channels=1,
-                dtype="float32",
-                device=device,
-                callback=callback,
+            self.stream, self._record_rate, device = open_input_stream(
+                device, make_callback, refresh if self._ready_stream is None else None
             )
-            self.stream.start()
         except Exception as exc:  # noqa: BLE001
             self.stream = None
             self._hotkey_active_session = False
-            firstrun.step("mic_failed", code=firstrun.classify_mic_error(str(exc)))
-            self._set_status(f"No microphone available: {exc}", "error")
-            self._indicator.flash_error("No microphone available")
+            self._on_mic_failed(exc)
             return
+        self._last_mic_label = device_label(device)
         self.record_button.setText("Stop Recording")
         self._set_record_button_recording(True)
         self._set_import_enabled(False)
@@ -6905,6 +6931,47 @@ class MainWindow(QMainWindow):
         self._indicator.show_status("recording", self._mode_badge())
         _play_start_sound()
         firstrun.step("mic_opened", once=True, mic=self._mic_kind(device))
+
+    def _on_mic_failed(self, exc: Exception) -> None:
+        """The microphone would not open. Most people only see the pill, so the
+        way to fix it is also in a notification."""
+        blocked = mic_blocked_by_windows()
+        code = "denied" if blocked else firstrun.classify_mic_error(str(exc))
+        firstrun.step("mic_failed", code=code)
+        if blocked:
+            self._explain_blocked_mic()
+            return
+        self._set_status(f"No microphone available: {exc}", "error")
+        self._indicator.flash_error("No microphone available")
+        self._mic_test_button.show()
+        if self.isActiveWindow() or self.tray_icon is None:
+            return
+        self._show_balloon(
+            "Could not open your microphone",
+            "Check that it is connected and that no other app is holding it. "
+            "Click to pick another one or test it.",
+            QSystemTrayIcon.MessageIcon.Warning,
+            8000,
+            self._open_mic_test,
+        )
+
+    def _explain_blocked_mic(self) -> None:
+        self._set_status(
+            "Windows is blocking the microphone. Turn it on in Windows Settings, "
+            "Privacy, Microphone, for desktop apps too.",
+            "error",
+        )
+        self._indicator.flash_error("Windows is blocking your mic", 3000)
+        if self.tray_icon is None:
+            return
+        self._show_balloon(
+            "Windows is blocking your microphone",
+            "Click to open the Windows setting. Turn on microphone access, and access "
+            "for desktop apps below it.",
+            QSystemTrayIcon.MessageIcon.Warning,
+            8000,
+            lambda: QDesktopServices.openUrl(QUrl("ms-settings:privacy-microphone")),
+        )
 
     def _mic_kind(self, device: int | None) -> str:
         """bluetooth, usb, built_in or other for the mic in use. The name is never sent."""
@@ -7625,6 +7692,7 @@ class MainWindow(QMainWindow):
                 # speakers and types the sentence a second time.
                 QTimer.singleShot(700, lambda: read_aloud.speak(text))
             self._after_first_dictation()
+            QTimer.singleShot(4000, self._show_tip_if_any)
         else:
             self._explain_empty_dictation()
 
@@ -7661,6 +7729,9 @@ class MainWindow(QMainWindow):
             model=self._loaded_model_size,
             language=self._last_language,
         )
+        if reason == "silent" and mic_blocked_by_windows():
+            self._explain_blocked_mic()
+            return
         if reason == "silent":
             mic = firstrun.short_mic_name(self._last_mic_label)
             self._set_status(f"No sound from {mic}. Is it muted?", "error")
@@ -7686,6 +7757,64 @@ class MainWindow(QMainWindow):
             8000,
             self._open_mic_test,
         )
+
+    def _show_tip_if_any(self) -> None:
+        """At most one tip a day, each once, in a notification (core/tips.py).
+        A few seconds after the text is typed, so it never covers the pill."""
+        if self.tray_icon is None:
+            return
+        today = datetime.now().strftime("%Y-%m-%d")
+        pro = hotkey_license.is_pro()
+        busy = (
+            self.stream is not None
+            or self._hands_free is not None
+            or self._meeting.state == MEETING_RECORDING
+            or self._startup_box is not None
+        )
+        sessions, _words = hotkey_settings.get_stats()
+        state = tips.TipState(
+            dictations=sessions,
+            seconds=self._last_recording_duration,
+            language=self._last_language,
+            field=voice_profile.get_field(),
+            pro=pro,
+            voice_commands_on=hotkey_settings.get_voice_commands_enabled(),
+            hands_free_left=hotkey_settings.get_feature_trials_left("hands_free"),
+            translate_left=hotkey_settings.get_feature_trials_left("translate"),
+            ask_left=hotkey_settings.get_feature_trials_left("ask_edit"),
+            shown=hotkey_settings.get_tips_shown(),
+            shown_today=hotkey_settings.get_last_tip_day() == today,
+            enabled=hotkey_settings.get_tips_enabled(),
+            busy=busy,
+        )
+        tip = tips.pick(state, self._hotkey)
+        if tip is None:
+            return
+        hotkey_settings.mark_tip_shown(tip.id, today)
+        firstrun.step("tip_shown", code=tip.id)
+        self._show_balloon(
+            tip.title,
+            tip.text,
+            QSystemTrayIcon.MessageIcon.Information,
+            9000,
+            lambda: self._open_tip(tip),
+        )
+
+    def _open_tip(self, tip: tips.Tip) -> None:
+        firstrun.step("tip_clicked", code=tip.id)
+        self._show_and_raise()
+        if tip.action == "commands":
+            self._switch_page(PAGE_FEATURES)
+            self._turn_on_voice_commands()
+        elif tip.action == "kits":
+            self._switch_page(PAGE_KITS)
+        elif tip.action == "hands_free":
+            self._switch_page(PAGE_FEATURES)
+            self._show_on_page(self._feature_buttons["Hands-free"])
+        elif tip.action == "translate":
+            self._switch_page(PAGE_TRANSLATE)
+        elif tip.action == "ask":
+            self._open_ask_key()
 
     def _use_press_once(self) -> None:
         hotkey_settings.set_talk_mode("toggle")

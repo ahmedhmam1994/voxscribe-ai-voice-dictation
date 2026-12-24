@@ -979,3 +979,33 @@ def get_redo_hints_shown() -> int:
 
 def set_redo_hints_shown(count: int) -> None:
     _settings().setValue("redo_hints_shown", count)
+
+
+# -- tips after a dictation (core/tips.py) ------------------------------------
+
+
+def get_tips_enabled() -> bool:
+    """Default on: at most one tip a day, each once. Settings, General turns it off."""
+    value = _settings().value("tips_enabled", True)
+    if isinstance(value, str):
+        return value.lower() != "false"
+    return bool(value)
+
+
+def set_tips_enabled(enabled: bool) -> None:
+    _settings().setValue("tips_enabled", "true" if enabled else "false")
+
+
+def get_tips_shown() -> frozenset[str]:
+    value = _settings().value("tips_shown", "")
+    return frozenset(t for t in str(value or "").split(",") if t)
+
+
+def get_last_tip_day() -> str:
+    return str(_settings().value("tips_last_day", "") or "")
+
+
+def mark_tip_shown(tip_id: str, day: str) -> None:
+    s = _settings()
+    s.setValue("tips_shown", ",".join(sorted(get_tips_shown() | {tip_id})))
+    s.setValue("tips_last_day", day)

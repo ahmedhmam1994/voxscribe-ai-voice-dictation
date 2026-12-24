@@ -188,6 +188,17 @@ def purge_model_cache(model_size: str) -> bool:
 # be opened yet. A freshly downloaded 480 MB model is often locked by
 # antivirus while it is being scanned, which can take a while.
 _LOCKED_FILE_RETRY_DELAYS_SEC = (3, 6, 12)
+# While Windows itself says the file is in use, keep waiting this long: a slow
+# scan of a new file can take minutes, and nothing is wrong with the file.
+_LOCKED_FILE_MAX_WAIT_SEC = 180
+_LOCKED_FILE_POLL_SEC = 2
+# A dropped connection fails the whole load even when the big file arrived;
+# asking again continues from what is already on disk.
+_NETWORK_RETRY_DELAYS_SEC = (2, 8)
+_DROPPED_CONNECTION_TYPES = (
+    "ConnectError", "ReadError", "ReadTimeout", "ConnectTimeout", "RemoteProtocolError",
+    "ConnectionError", "ConnectionResetError", "ChunkedEncodingError",
+)  # fmt: skip
 
 
 def is_model_downloaded(model_size: str) -> bool:
@@ -206,26 +217,74 @@ def _model_bin_present(model_size: str) -> bool:
     return False
 
 
-def load_transcriber(model_size: str, use_gpu: bool = False) -> "Transcriber":
+def _model_bin_locked(model_size: str) -> bool:
+    """Whether the cached model.bin is there but another program holds it."""
+    for path in model_cache_dir(model_size).glob("snapshots/*/model.bin"):
+        try:
+            with open(path, "rb") as f:
+                f.read(1)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def _is_dropped_connection(exc: Exception) -> bool:
+    # huggingface_hub closes its shared client after a connection error, so a
+    # request running beside the failed one stops with "client has been closed".
+    return (
+        type(exc).__name__ in _DROPPED_CONNECTION_TYPES or "client has been closed" in str(exc)
+    )
+
+
+def load_transcriber(
+    model_size: str, use_gpu: bool = False, on_wait: Callable[[str], None] | None = None
+) -> "Transcriber":
     """Load a Transcriber, repairing a broken cached model once.
 
     `use_gpu`: run on the NVIDIA GPU when it is set up and usable (core/gpu.py),
     otherwise on the CPU. Any GPU failure falls back to the CPU.
 
     If the first load fails because the cached model file can't be opened:
-    when the file is there, wait and retry a few times first (a just-finished
-    download is commonly locked by antivirus scanning, and deleting it would
-    only force a pointless re-download). If it still fails, or the file is
-    missing or empty, delete the cached copy and download it again once. A
-    second failure is raised to the caller (no network, disk full, ...).
+    when another program holds the file (antivirus scanning a just-finished
+    download), wait for it, up to _LOCKED_FILE_MAX_WAIT_SEC, and never delete
+    it. When the file is there but won't load, retry a few times. If it still
+    fails, or the file is missing or empty, delete the cached copy and download
+    it again once. A second failure is raised to the caller (no network, disk
+    full, ...). A connection dropped during the download is tried again.
+
+    `on_wait` gets a short message for the user when a longer wait starts.
     """
     device, compute_type = gpu.pick_device(use_gpu)
-    try:
-        return Transcriber(model_size=model_size, device=device, compute_type=compute_type)
-    except Exception as exc:  # noqa: BLE001
-        if not looks_like_broken_cache(exc):
-            raise
-        first_error = exc
+    first_error: Exception | None = None
+    for delay in (*_NETWORK_RETRY_DELAYS_SEC, None):
+        try:
+            return Transcriber(model_size=model_size, device=device, compute_type=compute_type)
+        except Exception as exc:  # noqa: BLE001
+            if looks_like_broken_cache(exc):
+                first_error = exc
+                break
+            if delay is None or not _is_dropped_connection(exc):
+                raise
+            if on_wait is not None:
+                on_wait("Connection dropped. Trying again...")
+            time.sleep(delay)
+
+    if _model_bin_locked(model_size):
+        if on_wait is not None:
+            on_wait("Waiting for Windows to finish checking the new model file...")
+        waited = 0
+        while _model_bin_locked(model_size):
+            if waited >= _LOCKED_FILE_MAX_WAIT_SEC:
+                raise first_error
+            time.sleep(_LOCKED_FILE_POLL_SEC)
+            waited += _LOCKED_FILE_POLL_SEC
+        try:
+            return Transcriber(model_size=model_size, device=device, compute_type=compute_type)
+        except Exception as exc:  # noqa: BLE001
+            if not looks_like_broken_cache(exc):
+                raise
 
     if _model_bin_present(model_size):
         for delay in _LOCKED_FILE_RETRY_DELAYS_SEC:
@@ -236,6 +295,9 @@ def load_transcriber(model_size: str, use_gpu: bool = False) -> "Transcriber":
                 if not looks_like_broken_cache(retry_exc):
                     raise
 
+    if _model_bin_locked(model_size):
+        # Held again: deleting now would only remove the small files beside it.
+        raise first_error
     if not purge_model_cache(model_size):
         raise first_error
     return Transcriber(model_size=model_size, device=device, compute_type=compute_type)
