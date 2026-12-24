@@ -40,7 +40,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
-from core import progress
+from core import progress, store
 
 _APP_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "VoxScribe"
 DEFAULT_FOLDER = _APP_DIR / "models" / "assistant"
@@ -167,7 +167,8 @@ def set_model_id(model_id: str) -> None:
 
 
 def runtime_dir(backend: str) -> Path:
-    return get_folder() / f"llama-{LLAMA_BUILD}-{backend}"
+    name = f"llama-{LLAMA_BUILD}-{backend}"
+    return store.bundled_dir(name) or get_folder() / name
 
 
 def server_exe(backend: str) -> Path:

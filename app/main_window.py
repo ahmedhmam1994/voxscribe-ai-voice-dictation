@@ -133,6 +133,7 @@ from core import (
     smart_format,
     snippets,
     spoken_formats,
+    store,
     summarize,
     telemetry,
     templates,
@@ -1744,6 +1745,12 @@ class LinkDownloadThread(QThread):
         self.progress.emit(-1 if pct is None else pct, link_import.describe_size(done))
 
     def _from_site(self) -> Path | site_link.Captions | site_link.VideoInfo:
+        if store.is_store():
+            raise site_link.SiteError(
+                "The Microsoft Store version cannot read web pages with a video, such as "
+                "YouTube. A direct link to an audio or video file works, and so does a "
+                "file you already have: add it on the Files page."
+            )
         stop = lambda: self._stop_requested  # noqa: E731
         if self.get_helper or not site_link.is_installed():
             if not self.get_helper:
@@ -2400,8 +2407,9 @@ class MainWindow(QMainWindow):
         self.import_link_button.setFixedHeight(56)
         self.import_link_button.setCursor(Qt.PointingHandCursor)
         self.import_link_button.setToolTip(
-            "Transcribe an audio or video file from a web link, or a video on a site like "
-            "YouTube. Only the download uses the internet "
+            "Transcribe an audio or video file from a web link"
+            + ("" if store.is_store() else ", or a video on a site like YouTube")
+            + ". Only the download uses the internet "
             f"(Pro, {hotkey_settings.FREE_FEATURE_TRIALS} free tries)"
         )
         self.import_link_button.clicked.connect(self.import_link)
@@ -2816,6 +2824,7 @@ class MainWindow(QMainWindow):
         self._update_downloader: UpdateDownloadThread | None = None
         self._pending_update_info: UpdateInfo | None = None
         self._downloaded_installer_path: str | None = None
+        # The Store copy never checks: the Store installs its updates.
         # Silent on startup -- only surfaces a tray balloon if an update is
         # actually found. "Check for Updates..." in the tray menu re-runs
         # this with manual=True to also report "up to date"/failure.
@@ -2830,7 +2839,8 @@ class MainWindow(QMainWindow):
         self._update_timer = QTimer(self)
         self._update_timer.setInterval(UPDATE_CHECK_INTERVAL_MS)
         self._update_timer.timeout.connect(lambda: self._start_update_check(manual=False))
-        self._update_timer.start()
+        if not store.is_store():
+            self._update_timer.start()
 
         # No tray to fall back on and the hotkey didn't register either --
         # the app would otherwise start invisible with no way for the user
@@ -3642,7 +3652,12 @@ class MainWindow(QMainWindow):
         gpu_hint.setWordWrap(True)
 
         def _update_gpu_hint() -> None:
-            if gpu_info.gpu_count == 0:
+            if store.is_store():
+                gpu_hint.setText(
+                    "Only in the version from voxscribe.dev: it needs NVIDIA files that "
+                    "Windows can block here. This version uses your processor."
+                )
+            elif gpu_info.gpu_count == 0:
                 gpu_hint.setText(
                     "No NVIDIA graphics card found. Only NVIDIA cards are supported "
                     "for now. VoxScribe uses your processor, which works everywhere."
@@ -4522,6 +4537,12 @@ class MainWindow(QMainWindow):
 
         auto_start_checkbox = QCheckBox("Start VoxScribe when Windows starts")
         auto_start_checkbox.setChecked(hotkey_settings.get_auto_start())
+        auto_start_control: QWidget = auto_start_checkbox
+        if store.is_store():
+            auto_start_control = QPushButton("Start with Windows: open Windows Settings")
+            auto_start_control.setObjectName("secondaryButton")
+            auto_start_control.setCursor(Qt.PointingHandCursor)
+            auto_start_control.clicked.connect(self._open_windows_startup_settings)
         open_window_checkbox = QCheckBox(
             "Open this window when you start VoxScribe yourself"
         )
@@ -4539,6 +4560,9 @@ class MainWindow(QMainWindow):
         update_button.setObjectName("secondaryButton")
         update_button.setCursor(Qt.PointingHandCursor)
         update_button.clicked.connect(lambda: self._start_update_check(manual=True))
+        if store.is_store():
+            update_button = QLabel("Updated by the Microsoft Store")
+            update_button.setObjectName("settingsState")
 
         diagnostics_button = QPushButton("Copy")
         diagnostics_button.setObjectName("secondaryButton")
@@ -4957,7 +4981,7 @@ class MainWindow(QMainWindow):
 
             hotkey_settings.set_open_window_on_start(open_window_checkbox.isChecked())
             new_auto_start = auto_start_checkbox.isChecked()
-            if new_auto_start != hotkey_settings.get_auto_start():
+            if not store.is_store() and new_auto_start != hotkey_settings.get_auto_start():
                 try:
                     hotkey_settings.set_auto_start(new_auto_start)
                     changes.append(
@@ -5073,7 +5097,7 @@ class MainWindow(QMainWindow):
             meetings_row, meeting_loopback_checkbox, meetings_hint,
         ), "meeting notes folder"))  # fmt: skip
         startup_fold = general.add(
-            _SettingsFold("Startup", (auto_start_checkbox, open_window_checkbox))
+            _SettingsFold("Startup", (auto_start_control, open_window_checkbox))
         )
         general.add(_SettingsRow(tips_checkbox, None, tips_hint))
         general.add(_SettingsRow(
@@ -5292,7 +5316,9 @@ class MainWindow(QMainWindow):
             ready = sum(1 for model in engines.MODELS.values() if engines.is_ready(model))
             models_fold.set_state(f"{ready} of {len(engines.MODELS)} downloaded")
             whisper_fold.set_state(model_combo.currentText().split(":")[0])
-            if gpu_info.gpu_count == 0:
+            if store.is_store():
+                gpu_fold.set_state("Not in this version")
+            elif gpu_info.gpu_count == 0:
                 gpu_fold.set_state("No NVIDIA card found")
             else:
                 gpu_fold.set_state("On" if gpu_checkbox.isChecked() else "Off")
@@ -5722,6 +5748,7 @@ class MainWindow(QMainWindow):
 
         check_updates_action = QAction("Check for Updates...", self)
         check_updates_action.triggered.connect(lambda: self._start_update_check(manual=True))
+        check_updates_action.setVisible(not store.is_store())
         menu.addAction(check_updates_action)
 
         logs_action = QAction("Open Logs Folder", self)
@@ -5795,6 +5822,8 @@ class MainWindow(QMainWindow):
     # -- updates ------------------------------------------------------
 
     def _start_update_check(self, *, manual: bool) -> None:
+        if store.is_store():
+            return
         if self._update_checker is not None and self._update_checker.isRunning():
             return
         self._update_checker = UpdateCheckThread()
@@ -8005,7 +8034,9 @@ class MainWindow(QMainWindow):
         def _answered() -> None:
             hotkey_settings.set_startup_prompt_done()
             self._startup_box = None
-            if box.clickedButton() is yes:
+            if box.clickedButton() is yes and store.is_store():
+                self._open_windows_startup_settings()
+            elif box.clickedButton() is yes:
                 try:
                     hotkey_settings.set_auto_start(True)
                     self._set_status("VoxScribe will now start with Windows.", "ready")
@@ -8015,6 +8046,11 @@ class MainWindow(QMainWindow):
 
         box.finished.connect(lambda _result: _answered())
         box.open()
+
+    def _open_windows_startup_settings(self) -> None:
+        """The Store copy cannot flip this switch itself (core/store.py)."""
+        QDesktopServices.openUrl(QUrl("ms-settings:startupapps"))
+        self._set_status("Turn on VoxScribe in the Windows list that opened.", "ready")
 
     def _connection_note(self) -> str:
         """The "0 connections" line: proof, after each dictation, that the speech
@@ -10720,8 +10756,13 @@ class MainWindow(QMainWindow):
         text, accepted = _ask_text(
             self,
             "Import from a link",
-            "Paste a link to an audio or video file, or to a video on a site like YouTube.\n"
-            "Only the download uses the internet. The audio is saved in "
+            (
+                "Paste a direct link to an audio or video file.\n"
+                if store.is_store()
+                else "Paste a link to an audio or video file, or to a video on a site like "
+                "YouTube.\n"
+            )
+            + "Only the download uses the internet. The audio is saved in "
             "Documents\\VoxScribe Links and transcribed on this PC with your own model "
             "and word lists.\nOnly use links you have the right to transcribe.",
             suggested,

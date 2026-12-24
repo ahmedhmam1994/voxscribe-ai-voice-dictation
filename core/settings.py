@@ -21,6 +21,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
+from core import store
+
 DEFAULT_HOTKEY = "f9"
 
 AVAILABLE_HOTKEYS = [
@@ -72,6 +74,8 @@ AUTOSTART_ARG = "--autostart"
 def refresh_auto_start() -> None:
     """Rewrites the sign-in entry when it predates AUTOSTART_ARG, so an
     older install stops opening the window at every sign-in."""
+    if store.is_store():
+        return
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTO_START_KEY_PATH) as key:
             value, _ = winreg.QueryValueEx(key, _AUTO_START_VALUE_NAME)
@@ -85,6 +89,8 @@ def refresh_auto_start() -> None:
 
 
 def get_auto_start() -> bool:
+    if store.is_store():
+        return store.starts_with_windows()
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTO_START_KEY_PATH) as key:
             winreg.QueryValueEx(key, _AUTO_START_VALUE_NAME)
@@ -94,6 +100,7 @@ def get_auto_start() -> bool:
 
 
 def set_auto_start(enabled: bool) -> None:
+    """Not for the Store copy, where Windows Settings has the switch (core/store.py)."""
     with winreg.OpenKey(
         winreg.HKEY_CURRENT_USER, _AUTO_START_KEY_PATH, 0, winreg.KEY_SET_VALUE
     ) as key:

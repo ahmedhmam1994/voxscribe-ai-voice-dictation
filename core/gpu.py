@@ -28,7 +28,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from core import progress
+from core import progress, store
 
 LIBS_DIR = Path.home() / "AppData" / "Local" / "VoxScribe" / "gpu"
 APPROX_DOWNLOAD_MB = 1080
@@ -143,7 +143,10 @@ def _supported_gpu_types() -> set[str]:
 
 def status() -> GpuStatus:
     """What Settings shows. Loads the libraries first when they are present, so
-    the card's supported modes can be read."""
+    the card's supported modes can be read. Never usable in the Store copy:
+    NVIDIA does not sign cuBLAS, so Smart App Control can block it."""
+    if store.is_store():
+        return GpuStatus(gpu_count=0, name=None, libs_ready=False, compute_type=None)
     count = nvidia_gpu_count()
     ready = libs_ready()
     compute_type = None

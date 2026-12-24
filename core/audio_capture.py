@@ -15,6 +15,8 @@ from collections.abc import Callable, Generator
 import numpy as np
 import sounddevice as sd
 
+from core import store
+
 SAMPLE_RATE = 16_000
 # Silero VAD (ONNX) expects exactly 512 samples per frame at 16kHz.
 FRAME_SIZE = 512
@@ -314,10 +316,12 @@ def mic_blocked_by_windows() -> bool:
         import winreg
     except ImportError:
         return False
+    # The Store copy has its own switch; desktop apps share "NonPackaged".
+    app_switch = "\\" + (store.package_family() or "NonPackaged")
     for root, path in (
         (winreg.HKEY_LOCAL_MACHINE, _MIC_CONSENT_KEY),
         (winreg.HKEY_CURRENT_USER, _MIC_CONSENT_KEY),
-        (winreg.HKEY_CURRENT_USER, _MIC_CONSENT_KEY + r"\NonPackaged"),
+        (winreg.HKEY_CURRENT_USER, _MIC_CONSENT_KEY + app_switch),
     ):
         try:
             with winreg.OpenKey(root, path) as key:
