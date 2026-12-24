@@ -516,6 +516,30 @@ html[data-sky="dusk"] #skyart .sk, html[data-sky="night"] #skyart .sk, html[data
 /* The hero draws its own living meadow, so the painting waits until the page moves on. */
 html.sky-on #skyart{opacity:1}
 /* Smooth scrolling takes over from the browser's own. */
+/* Shown after a Windows download starts: the two Windows screens that can stop the installer. */
+.after-dl{width:min(860px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; margin:auto; padding:36px 40px 32px; border:0; border-radius:16px; background:var(--sky); color:var(--ink); box-shadow:0 24px 60px #0006; scrollbar-color:var(--accent) var(--sky)}
+.after-dl::backdrop{background:#0b1510b3}
+.after-dl h2{font-weight:800; font-size:clamp(27px,3.4vw,36px); line-height:1.12; letter-spacing:-.02em}
+.after-dl h3{font-weight:800; font-size:20px; line-height:1.25; margin:18px 0 6px}
+.after-dl p{margin:0; font-size:16px; line-height:1.55}
+.after-dl .lede{margin-top:10px; max-width:62ch}
+.after-dl .screens{display:grid; grid-template-columns:1fr 1fr; gap:32px; margin-top:28px}
+.after-dl .foot{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px 24px; margin-top:28px; padding-top:22px; border-top:1px solid var(--line)}
+.after-dl .foot p{font-size:15px; color:var(--soft)}
+.win{display:flex; flex-direction:column; height:216px; padding:18px 20px; border-radius:8px; font:400 12.5px/1.45 "Segoe UI",system-ui,sans-serif; user-select:none}
+.win b{display:block; margin-bottom:8px; font-weight:400; font-size:19px; line-height:1.2}
+.win u{width:max-content; margin-top:8px; text-underline-offset:2px}
+.win .row{display:flex; justify-content:flex-end; gap:8px; margin-top:auto}
+.win .row i{padding:6px 14px; font-style:normal}
+.win.smart{background:#0a5a9c; color:#fff}
+.win.smart u{outline:2px solid #ffd75e; outline-offset:4px; border-radius:2px}
+.win.smart .row i{border:1px solid #fff}
+.win.sac{background:#fff; color:#1b1b1b; border:1px solid #c9cfcb}
+.win.sac b{font-weight:600; font-size:16px}
+.win.sac .row i{flex:1; border-radius:4px; background:#f1f3f2; text-align:center}
+.win.sac .row i:first-child{background:#17697e; color:#fff}
+@media (prefers-reduced-motion:no-preference){.after-dl[open]{animation:after-dl .4s cubic-bezier(.16,1,.3,1)} @keyframes after-dl{from{opacity:.4; transform:translateY(16px)}}}
+@media (max-width:700px){.after-dl{padding:26px 20px 24px} .after-dl .screens{grid-template-columns:1fr} .win{height:auto; min-height:190px}}
 html.lenis, html.lenis body{height:auto}
 html.lenis,.lenis.lenis-smooth{scroll-behavior:auto !important}
 .lenis.lenis-stopped{overflow:hidden}
@@ -1066,6 +1090,36 @@ html.lenis,.lenis.lenis-smooth{scroll-behavior:auto !important}
 </footer>
 
 <div class="typed-float" id="typed-float" aria-hidden="true"><strong>What VoxScribe types</strong><p></p></div>
+
+<dialog class="after-dl" id="after-dl" aria-labelledby="after-dl-title" data-lenis-prevent>
+  <h2 id="after-dl-title">Your download has started</h2>
+  <p class="lede">Open <strong>VoxScribe-Setup.exe</strong> when it finishes. Windows may stop you with one of these two screens, because VoxScribe is not code-signed yet.</p>
+  <div class="screens">
+    <div>
+      <div class="win smart" role="img" aria-label="Drawing of the blue Windows protected your PC screen, with the More info link marked">
+        <b>Windows protected your PC</b>
+        <span>Microsoft Defender SmartScreen prevented an unrecognized app from starting.</span>
+        <u>More info</u>
+        <span class="row"><i>Don't run</i></span>
+      </div>
+      <h3>Blue screen: you can continue</h3>
+      <p>Click <strong>More info</strong>, then <strong>Run anyway</strong>. You only do this once per version.</p>
+    </div>
+    <div>
+      <div class="win sac" role="img" aria-label="Drawing of the Smart App Control screen, with the buttons Okay and Get apps from the Store">
+        <b>Smart App Control blocked an app that may be unsafe</b>
+        <span>We blocked VoxScribe-Setup.exe because we could not verify its publisher to confirm it was safe to run.</span>
+        <span class="row"><i>Okay</i><i>Get apps from the Store</i></span>
+      </div>
+      <h3>This one: not on this PC yet</h3>
+      <p>It does not mean a virus was found. <a href="mailto:hello@voxscribe.dev?subject=Blocked%20by%20Smart%20App%20Control">Email hello@voxscribe.dev</a> and we'll tell you when a version that works on your PC is ready.</p>
+    </div>
+  </div>
+  <div class="foot">
+    <p>No download? <a href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest">Get it from GitHub</a>. Unsure about the file? <a href="/windows-security-warning">Check it first</a>.</p>
+    <button class="btn primary" type="button" id="after-dl-close" autofocus>Got it</button>
+  </div>
+</dialog>
 
 <div class="sticky-dl" id="sticky-dl">
   <a class="btn primary" id="dl-sticky" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest"><span class="dl-label">Download for Windows</span></a>
@@ -1774,6 +1828,26 @@ html.lenis,.lenis.lenis-smooth{scroll-behavior:auto !important}
       secondary.textContent = 'Download for Windows';
       if (navBtn) navBtn.href = '/free-offline-voice-typing-android';
     }
+  })();
+
+  // Download buttons on a Windows PC: start the installer right away and show what Windows may say about it.
+  // Everyone else, and anyone opening the link in a new tab, still gets the releases page.
+  (function () {
+    var box = document.getElementById('after-dl');
+    var page = document.getElementById('dl-primary').getAttribute('href');
+    if (!box || !box.showModal || !/Windows NT/.test(navigator.userAgent || '')) return;
+    document.querySelectorAll('a.btn[href="' + page + '"]').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        if (e.button || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        window.location.href = page + '/download/VoxScribe-Setup.exe';
+        if (window.vsLenis) window.vsLenis.stop();
+        box.showModal();
+      });
+    });
+    document.getElementById('after-dl-close').addEventListener('click', function () { box.close(); });
+    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });
+    box.addEventListener('close', function () { if (window.vsLenis) window.vsLenis.start(); });
   })();
 
   // Sticky download bar on phones: shown once the hero buttons are above the screen, hidden at the footer.
