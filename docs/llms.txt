@@ -4,7 +4,7 @@
 
 ## Key facts
 
-- Platforms: Windows 10 and 11 (installer from GitHub, winget, Scoop). Android 8 or newer, 64-bit (APK from GitHub, not on the Play Store).
+- Platforms: Windows 10 and 11 (Microsoft Store: https://apps.microsoft.com/detail/9NF0H2CHFJMT, or installer from GitHub, winget, Scoop). Android 8 or newer, 64-bit (APK from GitHub, not on the Play Store).
 - Price: the core apps are free with no limits and no subscription. Pro is a one-time $39 unlock covering two PCs and two phones.
 - Privacy: speech recognition runs locally. Audio and dictated text never leave the device. Usage pings are anonymous and can be turned off.
 - Speech engines: Whisper through faster-whisper on the Windows CPU; IBM Granite Speech and NVIDIA Nemotron on Android.

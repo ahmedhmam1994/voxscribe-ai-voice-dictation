@@ -21,7 +21,7 @@
   gtag('config', 'G-J19HV65Q6T', vsInternal ? { traffic_type: 'internal' } : {});
 </script>
 <title>Why Windows Warns About the VoxScribe Installer</title>
-<meta name="description" content="VoxScribe is free and unsigned, so Windows SmartScreen may warn you once. What it means, how to skip it with winget or Scoop, and how to check the file.">
+<meta name="description" content="Windows SmartScreen may warn you once about the VoxScribe installer. What it means, how to skip it with the Microsoft Store version, and how to check the file.">
 <link rel="canonical" href="https://voxscribe.dev/windows-security-warning">
 
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -48,8 +48,8 @@
 <script type="application/ld+json">
 {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
  {"@type": "Question", "name": "Why does Windows warn me about the VoxScribe installer?", "acceptedAnswer": {"@type": "Answer", "text": "VoxScribe is a free app without a paid code-signing certificate, so Windows SmartScreen has no reputation for the file yet and asks you to confirm. Click More info, then Run anyway."}},
- {"@type": "Question", "name": "Can I install VoxScribe without the warning?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Install it with winget (winget install ahmedhmam1994.VoxScribe) or Scoop. The warning is attached to files downloaded through a browser, so package managers usually skip it."}},
- {"@type": "Question", "name": "What if Smart App Control blocked VoxScribe?", "acceptedAnswer": {"@type": "Answer", "text": "Smart App Control is a stricter protection on some Windows 11 PCs, with no Run anyway button. It blocks unsigned apps, and VoxScribe is not signed yet, so it will most likely not run on that PC for now. Install the free version first to check before buying Pro."}},
+ {"@type": "Question", "name": "Can I install VoxScribe without the warning?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Get it from the Microsoft Store, where it is called VoxScribe Offline Dictation and is signed by Microsoft. Or install it with winget (winget install ahmedhmam1994.VoxScribe) or Scoop. The warning is attached to files downloaded through a browser, so package managers usually skip it."}},
+ {"@type": "Question", "name": "What if Smart App Control blocked VoxScribe?", "acceptedAnswer": {"@type": "Answer", "text": "Smart App Control is a stricter protection on some Windows 11 PCs, with no Run anyway button. It blocks unsigned apps, and the installer from this site is not signed yet. Get VoxScribe Offline Dictation from the Microsoft Store instead: that version is signed by Microsoft. Install the free version first to check before buying Pro."}},
  {"@type": "Question", "name": "Does the VoxScribe installer need admin rights?", "acceptedAnswer": {"@type": "Answer", "text": "No. It installs for your user only, adds no services, drivers or startup entries, and uninstalls from Windows Settings, Apps."}}
 ]}
 </script>
@@ -75,8 +75,8 @@
   <p>You only see this once. Updates you install later may show it again, because each new version is a new file to Windows.</p>
 
   <h2 id="smart-app-control">If it says "Smart App Control blocked an app"</h2>
-  <p>This is a different, stricter protection that only some Windows 11 PCs have turned on. Its message has <strong>no "Run anyway" button</strong>. It blocks apps that are not signed unless Microsoft already knows them, and VoxScribe is not signed yet. It does not mean a virus was found.</p>
-  <p><strong>On a PC with Smart App Control on, VoxScribe will most likely not install or run for now.</strong> Installing with winget or Scoop does not get around it, and Windows has no way to allow a single app.</p>
+  <p>This is a different, stricter protection that only some Windows 11 PCs have turned on. Its message has <strong>no "Run anyway" button</strong>. It blocks apps that are not signed unless Microsoft already knows them, and the installer from this site is not signed yet. It does not mean a virus was found.</p>
+  <p><strong>On a PC with Smart App Control on, get <a href="https://apps.microsoft.com/detail/9NF0H2CHFJMT">VoxScribe from the Microsoft Store</a> instead.</strong> That version is signed by Microsoft. Winget and Scoop use the unsigned installer, so they do not help here, and Windows has no way to allow a single app. If the Store version is blocked too, email <a href="mailto:hello@voxscribe.dev?subject=Blocked%20by%20Smart%20App%20Control">hello@voxscribe.dev</a>.</p>
   <p>To check your PC, open <strong>Windows Security</strong>, then <strong>App &amp; browser control</strong>, then <strong>Smart App Control settings</strong>. If it says <strong>On</strong>, this affects you. If it says Off or Evaluation, or the setting is not there, it does not. Windows 10 does not have it.</p>
   <p>We don't suggest turning it off just for VoxScribe: it protects the whole PC, and on some versions of Windows it can't be turned back on without a reset. <strong>If you are thinking about Pro, install the free version first</strong> to make sure it runs on your PC.</p>
 
@@ -84,7 +84,11 @@
   <p>Windows SmartScreen trusts a program in one of two ways: it is signed with a certificate that costs hundreds of dollars a year, or enough people have already downloaded that exact file. VoxScribe is free, open source and made by one person, so it has neither yet. The warning says "we don't know this file", not "this file is harmful".</p>
   <p>Some antivirus tools are also wary of apps that listen to the keyboard. VoxScribe has to: it watches for your hotkey (F9 by default) and types your words into the window you are using. It does not record what you type, and the code that does this is public.</p>
 
-  <h2>Skip the warning: install with a package manager</h2>
+  <h2>Skip the warning: get it from the Microsoft Store</h2>
+  <p><a href="https://apps.microsoft.com/detail/9NF0H2CHFJMT">VoxScribe Offline Dictation</a> in the Microsoft Store is the same free app, signed by Microsoft, so there is no warning. The Store also keeps it up to date, and a Pro key works in it too.</p>
+  <p>Install one version, not both: two copies running together would both answer the same hotkey.</p>
+
+  <h2>Or install with a package manager</h2>
   <p>The warning is attached to files downloaded through a web browser, so installing from a package manager usually avoids it. Open PowerShell or Terminal and run one of these.</p>
   <p><strong>winget</strong> (built into Windows 10 and 11):</p>
   <pre><code>winget install ahmedhmam1994.VoxScribe</code></pre>
@@ -121,8 +125,8 @@ scoop install voxscribe</code></pre>
 
   <h2>Questions</h2>
   <div class="faq-item">
-    <h3>Will you sign the app?</h3>
-    <p>Yes. A free signing program for open source projects was not an option, so a paid code-signing certificate is planned and will be bought as soon as Pro sales cover it. Even then, Windows only stops warning after the signed app has built some download reputation. Until then this page, the published hashes and the open source code are the way to check it.</p>
+    <h3>Will you sign the installer too?</h3>
+    <p>Yes. The Microsoft Store version is already signed by Microsoft. For the installer on this site, a free signing program for open source projects was not an option, so a paid code-signing certificate is planned and will be bought as soon as Pro sales cover it. Even then, Windows only stops warning after the signed app has built some download reputation. Until then this page, the published hashes and the open source code are the way to check the installer.</p>
   </div>
   <div class="faq-item">
     <h3>My antivirus deleted the installer, or removed VoxScribe after installing. What now?</h3>
@@ -141,12 +145,13 @@ scoop install voxscribe</code></pre>
 
   <div class="cta-row">
     <a class="btn btn-primary" href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation/releases/latest">Download VoxScribe</a>
+    <a class="btn btn-secondary" href="https://apps.microsoft.com/detail/9NF0H2CHFJMT">Microsoft Store</a>
     <a class="btn btn-secondary" href="/privacy-at-a-glance">Privacy at a glance</a>
   </div>
   <p style="margin-top:36px;color:var(--text-muted);">Related guides: <a href="/tutorial">VoxScribe Tutorial</a>, <a href="/free-voice-dictation-windows">Free Voice Dictation Guide</a>, <a href="/dictate-into-any-app-windows">Dictate Into Any App Guide</a>, <a href="/windows-voice-typing-alternative">Offline Alternative to Windows Voice Typing</a>, <a href="/offline-whisper-dictation-windows">Offline Whisper Dictation for Windows</a>, <a href="/arabic-voice-typing-windows">Arabic Voice Typing for Windows</a>, <a href="/spanish-voice-typing-windows">Spanish Voice Typing for Windows</a>, <a href="/french-voice-typing-windows">French Voice Typing for Windows</a>, <a href="/german-voice-typing-windows">German Voice Typing for Windows</a>, <a href="/free-srt-subtitle-generator-windows">Free .srt Subtitle Generator</a>, <a href="/voice-dictation-for-ai-prompts">Dictate AI Prompts</a>, <a href="/voice-typing-for-wrist-pain-rsi">Voice Typing for Wrist Pain</a>, <a href="/voice-typing-after-stroke">Voice Typing After a Stroke</a>, <a href="/voice-typing-for-adhd">Voice Typing for ADHD</a>, <a href="/voice-typing-for-dyslexia">Voice Typing for Dyslexia</a>, <a href="/free-offline-voice-typing-android">Android Voice Typing</a>, <a href="/offline-voice-typing-android-no-cloud">Android Voice Typing Without the Cloud</a>, <a href="/privacy-at-a-glance">Privacy at a Glance</a>.</p>
   <p style="margin-top:20px;font-size:14px;color:var(--text-muted);"><a href="/">Home</a> &middot; <a href="/free-offline-voice-typing-android">Android</a> &middot; <a href="https://github.com/ahmedhmam1994/voxscribe-ai-voice-dictation">GitHub</a> &middot; <a href="/privacy">Privacy</a> &middot; This site uses Google Analytics, see the <a href="/privacy">privacy policy</a>.</p>
 </div>
-<script src="/assets/events.js" defer></script>
+<script src="/assets/events.js?v=2" defer></script>
 <script src="/assets/vendor/lenis.min.js" defer></script>
 <script src="/assets/smooth.js" defer></script>
 </body>
