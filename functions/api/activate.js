@@ -81,8 +81,12 @@ async function upstash(env, command) {
   const token = env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error("activation storage is not configured");
 
-  const response = await fetch(`${url}/${command.map(encodeURIComponent).join("/")}`, {
+  // Sent as the body, never in the address: an address drops a "." or ".." part, so a made-up
+  // device id could turn "set slot id NX" into a command that overwrites a taken slot.
+  const response = await fetch(url, {
+    method: "POST",
     headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(command),
   });
   const data = await response.json();
   if (data.error) throw new Error(data.error);

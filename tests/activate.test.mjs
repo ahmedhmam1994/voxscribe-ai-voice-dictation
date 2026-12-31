@@ -30,8 +30,11 @@ beforeEach(() => {
   failOn = null;
 });
 
-globalThis.fetch = async (url) => {
-  const [name, ...args] = new URL(url).pathname.slice(1).split("/").map(decodeURIComponent);
+// Upstash takes a command as the POST body, or in the address, where "." and ".." get lost.
+globalThis.fetch = async (url, { body } = {}) => {
+  const [name, ...args] = body
+    ? JSON.parse(body)
+    : new URL(url).pathname.slice(1).split("/").map(decodeURIComponent);
   if (name === failOn) return Response.json({ error: "down" });
   let result = null;
   if (name === "get") result = store.get(args[0]) ?? null;
@@ -66,6 +69,17 @@ test("a normal key still activates on two PCs and two phones", async () => {
   assert.equal((await call("phone1", { platform: "android" })).message, "activated");
   assert.equal((await call("phone2", { platform: "android" })).message, "activated");
   assert.equal((await call("phone3", { platform: "android" })).status, 409);
+});
+
+test("an odd device id can't take over or free another device's slot", async () => {
+  await call("pc1");
+  await call("pc2");
+  for (const odd of [".", "..", "NX", "./NX", "a/../pc1"]) {
+    assert.equal((await call(odd)).status, 409, odd);
+    assert.equal((await call(odd, { action: "deactivate" })).message, "not_active_here", odd);
+  }
+  assert.equal(store.get(`license:${licenseId}`), "pc1");
+  assert.equal(store.get(`license:${licenseId}:2`), "pc2");
 });
 
 test("a cancelled key can't activate and claims nothing", async () => {
